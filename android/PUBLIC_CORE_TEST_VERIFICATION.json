@@ -1,0 +1,128 @@
+{
+  "scope": "Fresh execution of the public-source fixtures. All names, IDs, text and model/transport responses are synthetic.",
+  "windows": {
+    "jdk": "javac 17.0.15",
+    "json_test_dependency_digest": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796",
+    "checks": 1255,
+    "platform": "nt",
+    "device_operations": 0,
+    "network_calls": 0,
+    "wechat_sends": 0,
+    "scope": "Actual public project classes with synthetic API shapes, model callbacks and local message/contact fixtures. No vendor implementation, APK, live account or real model accuracy is tested.",
+    "suites": [
+      {
+        "suite": "semantic",
+        "checks": 262,
+        "outputs": [
+          "PASS deadlock regression checks=5 original_nlp_calls=1 held_state_lock=0",
+          "PASS actual classificationContext checks=12 private_fields_leaked=0",
+          "PASS actual render/completion regression checks=6 original_calls=2",
+          "PASS stale deferred callback checks=5",
+          "PASS native command ordering checks=8",
+          "PASS held/expired completion ordering checks=13",
+          "PASS actual timed cleanup ordering checks=7",
+          "PASS actual before/onAsr navigation checks=112",
+          "PASS actual semantic fallback and ambiguity checks=94"
+        ],
+        "production_source_sha256": {
+          "module/src/io/seagull/nx1/rayneobridge/VoiceSemantic.java": "bb92ac357b6878481e619b72fa8ada467847c26026118ddcebdaeccaae514808",
+          "module/src/io/seagull/nx1/rayneobridge/VoiceIntent.java": "e4c6cd8fbff215c93f8f6c4c5cdeec002a92ba875497f2aed9c6d5e8a90a9a9e",
+          "module/src/io/seagull/nx1/rayneobridge/TypedIntent.java": "9c28a4a0b384baa3bf8c3b8340e5be2007e42032f193b4932e8d1d1826104e78"
+        },
+        "test_source_sha256": {
+          "tests/fixtures/semantic/android/content/Context.java": "a5d22716fee84939a09d57dedb2921bf8eba03a87c12920472829d4874f45f1f",
+          "tests/fixtures/semantic/android/os/Handler.java": "41864cd7c34a1520bd653615a40678ccd3b44320ed0995c8f6f5dc27dfefa937",
+          "tests/fixtures/semantic/android/os/Looper.java": "333a4fec9149a8eddf9f800688eec4f94a5d827639f3c808e0a25fce33427a53",
+          "tests/fixtures/semantic/android/os/Process.java": "e8f2ad7aec0b26e88d4a5c0be415e351624bdf1f639c6b780da500d9d022bbc7",
+          "tests/fixtures/semantic/android/os/SystemClock.java": "6dc11bd3b1814a36c3cc46122d2ba6819318fa3488b2d26ea08c85256d9ea9ab",
+          "tests/fixtures/semantic/com/rayneo/airuntime/controller/NlpCommand.java": "8840599c511c26635e9d2eeeddd9e9a845dd9771d9c4daf9876710384c6ce6a7",
+          "tests/fixtures/semantic/com/rayneo/airuntime/controller/NlpResult.java": "f19d60d9a3c95facaac0136f0c85c375194a96511b236c437c1895bc7936612e",
+          "tests/fixtures/semantic/de/robv/android/xposed/XC_MethodHook.java": "7cb1c92e47479d2a5d37a8955d9982f041f95f13be974697d7108630ea466cf2",
+          "tests/fixtures/semantic/de/robv/android/xposed/XposedBridge.java": "853830e6de3319b47b01f4c7f2cb4054e19209957219a7867a9462c01c9a004a",
+          "tests/fixtures/semantic/io/seagull/nx1/rayneobridge/OfficialAskAiBridge.java": "f2d80e04aa7554d162cc9d3683316825b658de8e642f4cb7336b3858d1ac03d7",
+          "tests/fixtures/semantic/io/seagull/nx1/rayneobridge/OfficialAskAiSelfTest.java": "097adc6e9ed48714ab6993aa8a08b537bd3113ebc2d41049d5792810438aa072",
+          "tests/fixtures/semantic/io/seagull/nx1/rayneobridge/OfficialIdentity.java": "f01298b25a11d225b162faec15f0ef2a92db515df8b40bb7fd673ed12933b8de",
+          "tests/fixtures/semantic/io/seagull/nx1/rayneobridge/OfficialSemanticRuntime.java": "e472408d612f02c97ef7055622e12f48e29a311f7199464f7125170273773d19",
+          "tests/fixtures/semantic/io/seagull/nx1/rayneobridge/ProbeFailureCodes.java": "c903f3be2538a7e93597b26be3db4fcca4ce9f98d01ccb085c36c1144f8f99e1",
+          "tests/fixtures/semantic/io/seagull/nx1/rayneobridge/VoiceIntentExecutor.java": "e652ef04f36519c899ae309a962254835485c5e171b1329e6bffac6425b9f5fc",
+          "tests/fixtures/semantic/io/seagull/nx1/rayneobridge/VoiceIssueLog.java": "df17da96227f3ba6d0372e8c8bc9663407870ab350347e4d3cc537d16da37e7a",
+          "tests/fixtures/semantic/io/seagull/nx1/rayneobridge/VoiceSemanticLockTest.java": "6339c2023ca279cd0db9df102972d408e514f16c40a6d44e9f8fb00da97cf542",
+          "tests/fixtures/semantic/io/seagull/nx1/rayneobridge/VoiceTrace.java": "e8ada6e60b88760dc8ff079e2a85a92d344dce4a535604961e88deba68cea8c3",
+          "tests/fixtures/semantic/io/seagull/nx1/rayneobridge/WechatVoiceClient.java": "59066f6c27d919eb36ac83b40de4c4a56ded231c119b488fb68357c0eb5cd013"
+        }
+      },
+      {
+        "suite": "wechat",
+        "checks": 966,
+        "outputs": [
+          "PASS inbox direction and read-state independence\r\nPASS suggestions -> choose -> dictate -> replace -> append -> explicit one-shot submit\r\nPASS account, recipient and model-generation isolation\r\nPASS ASR recipient correction retains body and requires a separate send\r\nPASS confirmed, rejected and uncertain receipts never re-arm send\r\nPASS idle cleanup, cancellation and clock rollback\r\nPASS input bounds and immutable UI snapshots\r\nPASS concurrent explicit submit is one-shot\r\nPASS 124 assertions; synthetic data only; network calls=0",
+          "PASS WechatReadAdapter synthetic-only checks=604",
+          "PASS contact aggregate checks=94 real_network=0 sends=0",
+          "PASS aggregate read checks=103 real_network=0 sends=0",
+          "PASS aggregate wire checks=41 actual_network=0 sends=0"
+        ],
+        "production_source_sha256": {
+          "companion/src/io/seagull/nx1/display/WechatWire.java": "3e2f62bd09f0316cbf962f8659b064dbb708288e8a4874ec32276415393ac793",
+          "companion/src/io/seagull/nx1/display/ReplyInbox.java": "ac5f7f5da7d919d311d85966adcd318889dc2ef21538d33539f17b2ead6f1fdd",
+          "companion/src/io/seagull/nx1/display/WechatProjection.java": "639ac4150bb75fc8b6c76f866c4b1a3dfeb52b0ed2581dfe933c2d79f1868cad",
+          "companion/src/io/seagull/nx1/display/WechatReadAdapter.java": "bfeb62cc2e6ef0dfd7bb1f0d167dbff566d5941d97c9df0905a3d3c357c4c54e",
+          "companion/src/io/seagull/nx1/display/WechatContactCandidates.java": "192e1474b03e319a9f50f1b9f2eb6d145d504a20cc86833706e6b625ccd1626b",
+          "companion/src/io/seagull/nx1/display/WechatConversationState.java": "d893bbc63c57efdab6fdb4a2c63f6fd5997852228b20e5eae639e8fd7e282a0c"
+        },
+        "test_source_sha256": {
+          "tests/fixtures/wechat/WechatAggregateTest.java": "0a78bfa442cae130f870f4c00dc80d2c1337e48fbe6f2f1f08d5d144dda51fe4",
+          "tests/fixtures/wechat/WechatAggregateWireTest.java": "0b413ec15e4bda5094d4ccf55251675df58a670ffd25cf8d07502854a56462bc",
+          "tests/fixtures/wechat/WechatContactAggregateTest.java": "a3b4c099a21c4ec080f89979d42e9d379f502879731389e7cc12f2f00fde7c13",
+          "tests/fixtures/wechat/WechatConversationStateTest.java": "b71b1639c8a0c8022bf863257b872d21dd7aa27afd1dbbdfc9c103550e61a79a",
+          "tests/fixtures/wechat/WechatReadAdapterTest.java": "c0ede456a47717012452957a7c3435faf42fb4cb928397eae2bcb1204670b952"
+        }
+      },
+      {
+        "suite": "logger",
+        "checks": 27,
+        "outputs": [
+          "SKIP POSIX file/queue tests: run on Unix to verify permissions\r\nPASS actual VoiceIssueLog checks=27 platform_skips=1 device_operations=0 network_calls=0"
+        ],
+        "production_source_sha256": {
+          "module/src/io/seagull/nx1/rayneobridge/VoiceIssueLog.java": "0316e8334723a6521ff52eae60f7335b79259b117e348b48bbdfb4a80e2f7e20"
+        },
+        "test_source_sha256": {
+          "tests/fixtures/logger/android/content/Context.java": "cdd170cb04b70365b80ac638a068112b92eacae75d3e598eddedb94c558fba0a",
+          "tests/fixtures/logger/io/seagull/nx1/rayneobridge/VoiceIssueLogTest.java": "f7a3f765d16e49c3505b9b2aefcbe04a26b13945c93615e864e39c5fbb210e1d"
+        }
+      }
+    ]
+  },
+  "unix_logger": {
+    "jdk": "javac 17.0.21.1",
+    "json_test_dependency_digest": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796",
+    "checks": 568,
+    "platform": "posix",
+    "device_operations": 0,
+    "network_calls": 0,
+    "wechat_sends": 0,
+    "scope": "Actual public project classes with synthetic API shapes, model callbacks and local message/contact fixtures. No vendor implementation, APK, live account or real model accuracy is tested.",
+    "suites": [
+      {
+        "suite": "logger",
+        "checks": 568,
+        "outputs": [
+          "PASS actual VoiceIssueLog checks=568 platform_skips=0 device_operations=0 network_calls=0"
+        ],
+        "production_source_sha256": {
+          "module/src/io/seagull/nx1/rayneobridge/VoiceIssueLog.java": "0316e8334723a6521ff52eae60f7335b79259b117e348b48bbdfb4a80e2f7e20"
+        },
+        "test_source_sha256": {
+          "tests/fixtures/logger/android/content/Context.java": "cdd170cb04b70365b80ac638a068112b92eacae75d3e598eddedb94c558fba0a",
+          "tests/fixtures/logger/io/seagull/nx1/rayneobridge/VoiceIssueLogTest.java": "f7a3f765d16e49c3505b9b2aefcbe04a26b13945c93615e864e39c5fbb210e1d"
+        }
+      }
+    ]
+  },
+  "unique_assertion_coverage": 1796,
+  "count_note": "Semantic262 + state124 + read/contact/pagination604 + contact aggregate94 + inbox aggregate103 + protocol41 + complete logger568. Windows logger27 is a subset of Unix568, not added twice.",
+  "runner_sha256": "88b59fdab5f0985c07d933fd6f6d98db59fcafb746f1af46d5dcbdde42800556",
+  "network_calls": 0,
+  "device_operations": 0,
+  "wechat_sends": 0
+}

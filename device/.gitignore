@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+device.env
+records-token
+id_ed25519*
+known_hosts
+relay-target
+*.log
+*.jsonl
+*.sqlite*
+*.isar*
+*.db
+*.apk
+*.jar
+lifelog_lib/

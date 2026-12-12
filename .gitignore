@@ -1,0 +1,30 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.local.json
+*.private.*
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+*.sqlite*
+*.db
+*.isar
+*.log
+.arc-local-token
+local.properties
+# Build outputs and Python environments
+__pycache__/
+*.pyc
+.venv/
+venv/
+build/
+dist/
+out/
+*.apk
+*.jar
+*.dex
+*.so
+.DS_Store

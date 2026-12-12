@@ -1,0 +1,6 @@
+id=android_device_mcp
+name=Android Device MCP private helper
+version=0.1.0
+versionCode=1
+author=NX1 Android Device MCP
+description=Authenticated loopback helper with outbound-only SSH forwarding; supply local configuration.

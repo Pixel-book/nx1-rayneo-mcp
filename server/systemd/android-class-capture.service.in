@@ -1,0 +1,23 @@
+[Unit]
+Description=On-demand Android caption capture worker
+After=network-online.target android-device-mcp.service
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@APP_ROOT@/app
+EnvironmentFile=@CONFIG_ROOT@/server.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=@APP_ROOT@/venv/bin/python -B capture_service.py --loop
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=@DATA_ROOT@ @RUNTIME_ROOT@
+
+[Install]
+WantedBy=multi-user.target

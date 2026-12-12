@@ -1,0 +1,24 @@
+[Unit]
+Description=Authorized task ID relay
+After=network-online.target android-device-mcp.service
+ConditionPathExists=@CONFIG_ROOT@/yorozuya-rayneo-import-token
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@APP_ROOT@/app
+EnvironmentFile=@CONFIG_ROOT@/server.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=@APP_ROOT@/venv/bin/python -B todo_relay.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=@DATA_ROOT@ @RUNTIME_ROOT@
+
+[Install]
+WantedBy=multi-user.target

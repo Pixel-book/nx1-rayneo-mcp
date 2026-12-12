@@ -1,0 +1,12 @@
+[Unit]
+Description=Read bounded device diagnostics once per minute
+
+[Timer]
+OnBootSec=110s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+RandomizedDelaySec=5s
+Unit=android-diagnostics-collect.service
+
+[Install]
+WantedBy=timers.target

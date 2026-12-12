@@ -1,0 +1,6 @@
+config/
+data/
+run/
+generated/
+server.env
+test-results.local.json

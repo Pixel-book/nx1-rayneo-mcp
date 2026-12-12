@@ -1,0 +1,19 @@
+[Unit]
+Description=Collect bounded authenticated diagnostic events
+After=network-online.target android-device-mcp.service
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@APP_ROOT@/app
+EnvironmentFile=@CONFIG_ROOT@/server.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=@APP_ROOT@/venv/bin/python -B diagnostic_collect.py collect
+UMask=0077
+TimeoutStartSec=45
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=@DATA_ROOT@ @RUNTIME_ROOT@

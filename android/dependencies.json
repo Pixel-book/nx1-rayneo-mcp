@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "compile_only": [
+    {
+      "name": "de.robv.android.xposed:api",
+      "version": "82",
+      "url": "https://api.xposed.info/de/robv/android/xposed/api/82/api-82.jar",
+      "sha256": "f48c635f1c7469fdec0e00ad2ea0b7a6b2f5b55065784a35b7ca3a84615e8e25",
+      "license": "Apache-2.0",
+      "license_source": "https://github.com/rovo89/XposedBridge/blob/master/NOTICE.txt",
+      "packaged_into_apk": false
+    }
+  ],
+  "source_adaptations": [
+    {
+      "name": "OpenMinis/scrcpy-skilled",
+      "revision": "94fbf7dfcc15bbe4e636117bc140709f2babf4ba",
+      "license": "MIT",
+      "license_file": "third_party/scrcpy-skilled-MIT.txt",
+      "files": [
+        "companion/src/io/seagull/nx1/display/SnapshotReceiver.java",
+        "companion/src/io/seagull/nx1/display/UiService.java"
+      ]
+    }
+  ],
+  "external_toolchain": {
+    "jdk": "17",
+    "android_platform": "35",
+    "android_build_tools": "36.0.0",
+    "python": ">=3.10"
+  },
+  "test_only": [
+    {
+      "name": "org.json:json",
+      "version": "20250517",
+      "url": "https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar",
+      "sha256": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796",
+      "license": "Public Domain",
+      "license_source": "https://github.com/stleary/JSON-java/blob/20250517/LICENSE",
+      "packaged_into_apk": false
+    }
+  ]
+}

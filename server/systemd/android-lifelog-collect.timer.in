@@ -1,0 +1,12 @@
+[Unit]
+Description=Read observed lifelog cache once per minute
+
+[Timer]
+OnBootSec=90s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+RandomizedDelaySec=3s
+Unit=android-lifelog-collect.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="ReplyTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#17644D</item>
+        <item name="android:windowBackground">#F6F8F4</item>
+        <item name="android:statusBarColor">#F6F8F4</item>
+        <item name="android:navigationBarColor">#F6F8F4</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

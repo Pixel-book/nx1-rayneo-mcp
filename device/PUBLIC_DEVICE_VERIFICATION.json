@@ -1,0 +1,180 @@
+{
+  "scope": "Public device source copy only; no production edits or deployment",
+  "license": "Apache-2.0 (self-authored code)",
+  "tests": {
+    "command": "python -B -m unittest discover -s tests -v",
+    "platform": "Windows Python 3.12",
+    "run": 75,
+    "passed": 74,
+    "skipped": 1,
+    "skip_reason": "Linux inotify required"
+  },
+  "syntax": {
+    "python_ast_files": 19,
+    "shell_scripts": 3,
+    "shell_parser": "Git Bash -n",
+    "passed": true
+  },
+  "native_engine": {
+    "source_only": true,
+    "version": "0.13.12.15",
+    "license": "Apache-2.0",
+    "commit": "a729d19e7d67a375b802d1becf6624220b696c3d",
+    "public_copy_native_build_performed": false
+  },
+  "external_scrcpy": {
+    "version": "5.0.1",
+    "license": "Apache-2.0",
+    "commit": "a60891aea193d92e7e5c3942700eca63f9d19a5f",
+    "binary_bundled": false
+  },
+  "privacy": {
+    "personal_domains_paths_serials_found": false,
+    "private_runtime_data_included": false,
+    "credentials_included": false,
+    "vendor_app_or_decompiled_source_included": false,
+    "third_party_license_contacts_are_upstream_attribution": true
+  },
+  "files": {
+    ".gitignore": {
+      "sha256": "0581686c15b8034f2665e05f6cdf89b9ec673118404f25d0aa9f7637f4a96cf9",
+      "bytes": 143
+    },
+    "build_mdbx.py": {
+      "sha256": "ca58015a16a3491c8da51a17fac0a3c06fdde5c6f2d7d0965473b8814d1da63b",
+      "bytes": 975
+    },
+    "configure.py": {
+      "sha256": "e0786f7fc3353dc25eecb3897bbc22954231b4886760d7552ca981d03e6f183d",
+      "bytes": 2266
+    },
+    "device.env.example": {
+      "sha256": "0fa08a6a02bab82d721f5417cedd88747dd8b32892f8a68562093426c39a68bb",
+      "bytes": 621
+    },
+    "device_config.py": {
+      "sha256": "a9b0758f8e64d2bbe8f00750c0c70d823494cdf9f3dbf62a79b99eec710e4092",
+      "bytes": 936
+    },
+    "device_diagnostics.py": {
+      "sha256": "364fa1566495e26e43757d8d93f1325763057069cb9df4571905a3c4a559cf0e",
+      "bytes": 19767
+    },
+    "glasses_status.py": {
+      "sha256": "4417fa4a980d3384d01bcfe8cd81040b483d34d876b52e26ae783f3d137bcb2b",
+      "bytes": 5474
+    },
+    "install-device.sh": {
+      "sha256": "1662c5c761cf321b16c9b2848ae3abba56e1fae1f25635309fc95673896a0331",
+      "bytes": 1681
+    },
+    "lifelog_mdbx.py": {
+      "sha256": "0184d3abbdcd02456dffa3daf7c6b86354ea15f7b83b8ad7693671b7eeff4038",
+      "bytes": 3484
+    },
+    "module.prop": {
+      "sha256": "4483d40445455fccd71b790bf46b4882cfb592983d395444242c1e13d29b0e65",
+      "bytes": 224
+    },
+    "nx1_arc.py": {
+      "sha256": "f6ce580e3d81ed970898a402f80d6272a46d6fb0fa975e4814eb5f91bb55760e",
+      "bytes": 16312
+    },
+    "nx1_display.py": {
+      "sha256": "5e07b4e86c1a16120406221d2f38c4129fef81c309a636d5e2d90f91518c0929",
+      "bytes": 20676
+    },
+    "official_android.py": {
+      "sha256": "63abd55703733af3c9b210f48e313796d0a696c470bd373c5bdd92374b4438c5",
+      "bytes": 37225
+    },
+    "plain_todo.py": {
+      "sha256": "b65c93e487ccb06be54d1ade752a41d1cfb5b93eb969fc6e67dce54f1e46f25f",
+      "bytes": 20506
+    },
+    "PUBLIC_DEVICE.md": {
+      "sha256": "26492dd0dad92498908747df2c29fc2170469791f20791f8a9e119faf7533080",
+      "bytes": 4786
+    },
+    "rayneo_lifelog.py": {
+      "sha256": "e93463e254f3bea3dc9f215dda5f4909e66fc374491c2116dafe5512fae486a9",
+      "bytes": 10288
+    },
+    "rayneo_todo_cache.py": {
+      "sha256": "ccab4e7d0d18fb5771539a66f99514f142b61070964b4a715d0206816ddcb52a",
+      "bytes": 10414
+    },
+    "rayneo_todo_feed.py": {
+      "sha256": "269abe2f8a20614607a1ee6a37a61cfde4f36fa7b3148ec8f8db9f5c3c8f980b",
+      "bytes": 9138
+    },
+    "records-service.sh": {
+      "sha256": "4265d826443802c325f6f161624e86848205f83bacd287ea0f084ed95606a0e8",
+      "bytes": 459
+    },
+    "records.py": {
+      "sha256": "734f686049fa8e04e7120a3c0bb201590417668d950c534e1bcc07f737a5cbcd",
+      "bytes": 34591
+    },
+    "service.sh": {
+      "sha256": "d3d8da0173239cb4c8f384444772386a089bc09a27573145248b9445d27daad1",
+      "bytes": 3005
+    },
+    "tests/test_diagnostics.py": {
+      "sha256": "bb59cc2c9904e7cb1f28ff0e0f10a84ed68c3df0035365522bce974c499ae4e5",
+      "bytes": 8740
+    },
+    "tests/test_lifelog.py": {
+      "sha256": "e6f853b37db6526726d8cfc018877a60a22be8764456f000955e9318cb2b53a7",
+      "bytes": 4722
+    },
+    "tests/test_plain_todo.py": {
+      "sha256": "7f60bc388eabb439dd269dd5d19f568474642474178824ba0226f334db6e6eac",
+      "bytes": 28416
+    },
+    "tests/test_public_device.py": {
+      "sha256": "5fbd1d57324081e26f8cb733f73f32c49e3860a499cec2cedfbc1754fb653b07",
+      "bytes": 6696
+    },
+    "tests/test_todo_feed.py": {
+      "sha256": "f81ebd568a413128d838d38c64bb9dec2aa2060a94e633205d7a3c2878fa8b14",
+      "bytes": 18607
+    },
+    "third_party/libmdbx/COPYRIGHT": {
+      "sha256": "7fd2531b9f19d6e34716fa9f636721f743f8baf5f3f3ed5c2e3ba2ff8416da10",
+      "bytes": 11020
+    },
+    "third_party/libmdbx/LICENSE": {
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+      "bytes": 10174
+    },
+    "third_party/libmdbx/mdbx.c": {
+      "sha256": "a0524d172cf2653d7235638ab37132a54227cba849402a46ca52cb0c4de0c440",
+      "bytes": 1517124
+    },
+    "third_party/libmdbx/mdbx.h": {
+      "sha256": "2355aaf9f661ad398b658235e68d3c75144603045fd5618cd2ac894a474b2c01",
+      "bytes": 346308
+    },
+    "third_party/libmdbx/NOTICE": {
+      "sha256": "1596e2db4124828fe46a8ad356d5eb03d80ff15ffe93bc4891a383f802ef0c48",
+      "bytes": 2250
+    },
+    "third_party/libmdbx/VERSION.json": {
+      "sha256": "ea743519fde8da64d8d6062d5fbc252b17e8e42f273dc471fdbac0b9b7f955c8",
+      "bytes": 228
+    },
+    "third_party/scrcpy/LICENSE": {
+      "sha256": "01c12035bf35af37241298dc7ad538eb2a07e5c940437bc6876feeaa9d1951d0",
+      "bytes": 11387
+    }
+  },
+  "synthetic_fixture_provenance": {
+    "file": "tests/test_todo_feed.py",
+    "symbol": "LEGACY_CURSOR.profile_key",
+    "synthetic_account": "77",
+    "derivation": "rayneo_todo_cache.digest([\"rayneo-todos-v1\", \"77\"])",
+    "recomputed_equal": true,
+    "real_account_or_device_identifier": false
+  }
+}

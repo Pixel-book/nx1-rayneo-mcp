@@ -1,0 +1,107 @@
+location = /.well-known/oauth-authorization-server/android-device {
+    rewrite ^ /android-device/.well-known/oauth-authorization-server last;
+}
+location = /.well-known/oauth-protected-resource/android-device/mcp {
+    rewrite ^ /android-device/.well-known/oauth-protected-resource/mcp last;
+}
+location /android-device/ { return 404; }
+
+location = /android-device/phone-school/mcp {
+    if ($request_uri != "/android-device/phone-school/mcp") { return 400; }
+    if ($request_method != POST) { return 405; }
+    set $nx1_school_authorization "";
+    if ($http_authorization ~* "^Bearer +[A-Za-z0-9_-]{43}$") {
+        set $nx1_school_authorization $http_authorization;
+    }
+    proxy_pass http://127.0.0.1:38183/phone-school/mcp;
+    proxy_http_version 1.1;
+    proxy_set_header Authorization $nx1_school_authorization;
+    proxy_set_header Host example.invalid;
+    proxy_set_header Connection "";
+    proxy_connect_timeout 3s;
+    proxy_read_timeout 20s;
+    proxy_buffering off;
+    client_max_body_size 8k;
+    access_log off;
+    proxy_intercept_errors off;
+}
+
+location = /android-device/phone-school/voice-observation {
+    if ($request_uri != "/android-device/phone-school/voice-observation") { return 400; }
+    if ($request_method != POST) { return 405; }
+    set $nx1_voice_authorization "";
+    if ($http_authorization ~* "^Bearer +[A-Za-z0-9_-]{43}$") {
+        set $nx1_voice_authorization $http_authorization;
+    }
+    proxy_pass http://127.0.0.1:38183/phone-school/voice-observation;
+    proxy_http_version 1.1;
+    proxy_set_header Authorization $nx1_voice_authorization;
+    proxy_set_header Host example.invalid;
+    proxy_set_header Connection "";
+    proxy_connect_timeout 3s;
+    proxy_read_timeout 5s;
+    client_max_body_size 256;
+    error_page 413 = @nx1_voice_body_limit;
+    access_log off;
+    proxy_intercept_errors off;
+}
+location @nx1_voice_body_limit { return 400; }
+
+location ~ "^/android-device/(mcp|audio/[0-9a-f]{32}\.(opus|mp3))$" {
+    # ARC issues compact HS256 JWTs. ARC verifies the signature, audience and active client.
+    # Keep the dotless local management credential on the private loopback path.
+    set $nx1_oauth_authorization "";
+    if ($http_authorization ~* "^Bearer [A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]{43}$") {
+        set $nx1_oauth_authorization $http_authorization;
+    }
+    rewrite ^/android-device(/.*)$ $1 break;
+    proxy_pass http://127.0.0.1:38183;
+    proxy_http_version 1.1;
+    proxy_set_header Authorization $nx1_oauth_authorization;
+    proxy_set_header Host example.invalid;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header Connection "";
+    proxy_buffering off;
+    proxy_connect_timeout 3s;
+    proxy_read_timeout 40s;
+    client_max_body_size 96k;
+    access_log off;
+    # Preserve gateway responses. A proxy-generated 502/504 means the Ubuntu gateway failed to answer.
+    proxy_intercept_errors off;
+    error_page 502 504 = @nx1_gateway_unavailable;
+}
+
+location ~ ^/android-device/(health|register|token|authorize(/status)?|\.well-known/oauth-(authorization-server|protected-resource(/mcp)?))$ {
+    rewrite ^/android-device(/.*)$ $1 break;
+    proxy_pass http://127.0.0.1:38180;
+    proxy_http_version 1.1;
+    proxy_set_header Authorization "";
+    proxy_set_header Host example.invalid;
+    proxy_set_header X-Forwarded-Host example.invalid;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header Accept-Encoding "";
+    proxy_set_header Connection "";
+    proxy_buffering off;
+    proxy_connect_timeout 3s;
+    proxy_read_timeout 35s;
+    client_max_body_size 96k;
+    access_log off;
+    proxy_hide_header Content-Security-Policy;
+    add_header Content-Security-Policy "default-src 'none'; script-src 'nonce-$request_id'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    sub_filter '<script>' '<script nonce="$request_id">';
+    sub_filter '"/authorize/status?id=' '"/android-device/authorize/status?id=';
+    proxy_intercept_errors on;
+    error_page 502 503 504 = @nx1_arc_offline;
+}
+location @nx1_arc_offline {
+    default_type application/json;
+    return 503 '{"error":"device_offline"}';
+}
+location @nx1_gateway_unavailable {
+    default_type application/json;
+    return 503 '{"error":"gateway_unavailable"}';
+}

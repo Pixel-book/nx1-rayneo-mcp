@@ -1,0 +1,7 @@
+{
+  "phone_school_endpoint": "https://gateway.example.invalid/android-device/phone-school/mcp",
+  "voice_observation_endpoint": "https://gateway.example.invalid/android-device/phone-school/voice-observation",
+  "wechat_origin": "https://wechat.example.invalid",
+  "module_signer_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "companion_signer_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}

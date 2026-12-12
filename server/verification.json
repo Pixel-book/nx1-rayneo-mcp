@@ -1,0 +1,29 @@
+{
+  "scope": "public source copy, isolated synthetic fixtures only",
+  "platform": "Windows, Python 3.11+",
+  "production_files_changed": false,
+  "real_device_or_service_called": false,
+  "suite": {
+    "command": "python server/run_tests.py",
+    "tests": 232,
+    "passed": 229,
+    "skipped": 3,
+    "failed": 0,
+    "seconds": 36.681,
+    "skipped_reasons": ["2 Unix file mode tests do not apply on Windows", "optional Python MCP SDK was not installed"]
+  },
+  "after_final_synthetic_identifier_replacement": {
+    "modules": ["test_collect", "test_voice_observation"],
+    "tests": 36,
+    "passed": 36,
+    "failed": 0,
+    "seconds": 7.213
+  },
+  "deployment_templates": {
+    "rendered": 8,
+    "template_tests": 3,
+    "network_or_system_changes": false,
+    "systemd_or_nginx_live_validation": false
+  },
+  "real_world_limit": "Public configuration has not been deployed to a second user's device. External ARC, tunnels, OAuth grants, task backend and WeChat provider are deployment requirements."
+}

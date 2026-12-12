@@ -1,0 +1,27 @@
+[Unit]
+Description=Authenticated Android Device MCP gateway
+After=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@APP_ROOT@/app
+EnvironmentFile=@CONFIG_ROOT@/server.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=@APP_ROOT@/venv/bin/gunicorn --bind 127.0.0.1:38183 --worker-class gthread --threads 4 --workers 1 --timeout 45 gateway:app
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=@DATA_ROOT@ @RUNTIME_ROOT@
+
+[Install]
+WantedBy=multi-user.target
