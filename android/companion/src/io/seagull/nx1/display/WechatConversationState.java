@@ -228,6 +228,7 @@ final class WechatConversationState {
 
     /** Caller invokes ONLY for the owner's explicit send command for the displayed recipient/draft. */
     synchronized Submission submitExplicit() {
+        if (!WechatWritePolicy.SEND_ENABLED) return null;
         expire();
         if (!editable() || stage != Stage.DRAFT || !validText(draft)) return null;
         submission = new Submission(account, selected, draft, clock.now());

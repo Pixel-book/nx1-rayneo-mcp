@@ -43,7 +43,7 @@ def main():
     parser.add_argument("--jdk", default=os.environ.get("JAVA_HOME"))
     parser.add_argument("--sdk", default=os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT"))
     parser.add_argument("--json-jar", type=Path, default=os.environ.get("NX1_JSON_JAR"), required=not os.environ.get("NX1_JSON_JAR"))
-    parser.add_argument("--suite", choices=("all", "semantic", "wechat", "logger"), default="all")
+    parser.add_argument("--suite", choices=("all", "semantic", "wechat", "study", "logger"), default="all")
     parser.add_argument("--output", type=Path, default=ROOT / "build/core-tests")
     args = parser.parse_args()
     if args.jdk:
@@ -61,9 +61,9 @@ def main():
     jar = args.json_jar.resolve()
     if sha(jar) != JSON_DIGEST:
         parser.error("Use the exact org.json:json:20250517 JAR listed in dependencies.json")
-    suites = ("semantic", "wechat", "logger") if args.suite == "all" else (args.suite,)
+    suites = ("semantic", "wechat", "study", "logger") if args.suite == "all" else (args.suite,)
     android = None
-    if "wechat" in suites:
+    if "wechat" in suites or "study" in suites:
         if not args.sdk:
             parser.error("The WeChat fixture needs SDK platform 35 via --sdk or ANDROID_HOME")
         android = Path(args.sdk).resolve() / "platforms/android-35/android.jar"
@@ -80,9 +80,13 @@ def main():
                 sources = [MODULE / n for n in ("VoiceSemantic.java", "VoiceIntent.java", "TypedIntent.java")]
                 executions = [("io.seagull.nx1.rayneobridge.VoiceSemanticLockTest", scenario) for scenario in
                     ("deadlock_fixed", "context", "render", "stale", "command", "completion", "cleanup", "navigation", "natural")]
-            elif suite == "wechat":
+            elif suite in ("wechat", "study"):
                 sources = [COMPANION / (name + ".java") for name in
-                    ("WechatWire", "ReplyInbox", "WechatProjection", "WechatReadAdapter", "WechatContactCandidates", "WechatConversationState")]
+                    ("WechatWire", "ReplyInbox", "WechatProjection", "WechatReadAdapter", "WechatContactCandidates", "WechatConversationState", "WechatWritePolicy")]
+                if suite == "study":
+                    sources += [COMPANION / (name + ".java") for name in
+                        ("ConversationVoice", "WechatVoiceProvider", "WechatVoice", "WechatSendEvidence", "WechatReadDiagnostics")]
+                    sources += [ROOT / "companion/src/io/seagull/nx1/rayneobridge" / name for name in ("VoiceIntent.java", "TypedIntent.java")]
                 generated = temp / "PublicConfig.java"
                 settings = json.loads((ROOT / "config.example.json").read_text("utf8"))
                 generated.write_text("package io.seagull.nx1.config; public final class PublicConfig {public static final String WECHAT_ORIGIN="
@@ -90,7 +94,8 @@ def main():
                 fixtures.append(generated)
                 classpath.append(android)
                 executions = [("io.seagull.nx1.display." + name,) for name in
-                    ("WechatConversationStateTest", "WechatReadAdapterTest", "WechatContactAggregateTest", "WechatAggregateTest", "WechatAggregateWireTest")]
+                    (("StudyReadOnlyTest",) if suite == "study" else
+                     ("WechatConversationStateTest", "WechatReadAdapterTest", "WechatContactAggregateTest", "WechatAggregateTest", "WechatAggregateWireTest"))]
             else:
                 sources = [MODULE / "VoiceIssueLog.java"]
                 executions = [("io.seagull.nx1.rayneobridge.VoiceIssueLogTest",)]

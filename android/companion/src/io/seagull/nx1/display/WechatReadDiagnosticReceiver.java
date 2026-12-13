@@ -18,7 +18,23 @@ public final class WechatReadDiagnosticReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context,Intent intent) {
         if(!"io.seagull.nx1.display.WECHAT_READ_DIAGNOSTIC".equals(intent.getAction())||!isOrderedBroadcast())return;
         String mode=intent.getStringExtra("mode");
-        if(!Arrays.asList("last","recent","pending","next","previous","contacts","contact_filehelper","select_first","draft_fixture").contains(mode)){setResultCode(1);setResultData("invalid_mode");return;}
+        if(!Arrays.asList("study_policy","last","recent","pending","next","previous","contacts","contact_filehelper","select_first","draft_fixture").contains(mode)){setResultCode(1);setResultData("invalid_mode");return;}
+        if("study_policy".equals(mode)) {
+            try {
+                JSONObject denied=WechatVoice.executeDirect((name,args)->{throw new AssertionError("network_forbidden");},
+                        "wxid_local_fixture","本机样例","仅本机验证","study-policy-fixture",true);
+                boolean blocked=false;
+                try { WechatWire.requireReadOnlyRpc(new JSONObject().put("jsonrpc","2.0").put("method","tools/call")
+                        .put("params",new JSONObject().put("name","wechat_send_message").put("arguments",new JSONObject())).toString()); }
+                catch(java.io.IOException expected) { blocked=true; }
+                setResultData(encode(new JSONObject().put("study_build","0.5.3").put("send_enabled",WechatWritePolicy.SEND_ENABLED)
+                        .put("direct_state",denied.getString("state")).put("sent",denied.getBoolean("sent"))
+                        .put("transport_send_blocked",blocked).put("voice_grant_present",WechatInbox.voice(context).isAuthorized())
+                        .put("new_authorization_read_only",!WechatWire.VOICE_SCOPE.contains("wechat:send"))
+                        .put("network_calls",0)));setResultCode(0);
+            } catch(Exception error) {setResultCode(1);setResultData("study_policy_failed");}
+            return;
+        }
         if("last".equals(mode)) {
             try{setResultData(encode(WechatReadDiagnostics.snapshot()));setResultCode(0);}
             catch(Exception error){setResultCode(1);setResultData("diagnostic_unavailable");}return;

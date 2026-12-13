@@ -174,5 +174,63 @@ class JournalTests(unittest.TestCase):
         with self.assertRaisesRegex(LifelogError,'lifelog_incomplete_ingest'):self.service.ingest(page)
         with self.service._db() as db:self.assertEqual(db.execute('SELECT COUNT(*) FROM segments').fetchone()[0],0)
 
+    def local_page(self, *, stale=True, paused=False, end=None):
+        page=envelope([segment()]);page.update(stale=stale,identity_current_verified=True)
+        page['coverage'].update(local_stale=stale,local_collection_paused=paused,last_local_success_ms=NOW-2000,
+            local_error={'code':'lifelog_source_unavailable','private':'never copied'} if stale else None,
+            gaps=[{'start_ms':NOW-1500,'end_ms':end,'reason':'local_collection_failed','private':'never copied'}],
+            gaps_omitted=2)
+        return page
+
+    def test_phone_local_stale_is_not_relabelled_fresh_by_successful_http(self):
+        self.page=self.local_page(paused=True);result=self.service.read()
+        self.assertTrue(result['device_online']);self.assertTrue(result['identity_current_verified'])
+        self.assertTrue(result['stale']);self.assertTrue(result['coverage']['local_stale'])
+        self.assertTrue(result['coverage']['local_collection_paused'])
+        self.assertEqual(result['coverage']['last_local_success_ms'],NOW-2000)
+        self.assertEqual(result['coverage']['local_error'],{'code':'lifelog_source_unavailable'})
+        self.assertNotIn('private',json_text:=str(result['coverage']))
+        self.assertEqual(result['coverage']['local_gaps_omitted'],2)
+        self.assertEqual(result['coverage']['gaps'],[])
+        self.assertIsNone(result['coverage']['local_gaps'][0]['end_ms'])
+
+    def test_phone_gap_history_survives_fresh_recovery_and_server_offline(self):
+        self.page=self.local_page();self.service.read()
+        self.page=self.local_page(stale=False,end=NOW);self.now+=1000
+        result=self.service.read();self.assertFalse(result['stale'])
+        self.assertEqual(result['coverage']['local_gaps'][0]['end_ms'],NOW)
+        self.service.reader=lambda *a,**k: (_ for _ in ()).throw(TimeoutError())
+        result=self.service.read();self.assertTrue(result['stale']);self.assertFalse(result['identity_current_verified'])
+        self.assertEqual(result['coverage']['local_gaps'][0]['end_ms'],NOW)
+        self.assertEqual(result['coverage']['gaps'][0]['reason'],'device_offline')
+
+    def test_dynamic_multi_page_coverage_conservatively_merges_without_duplicate_gap(self):
+        rows=[segment(i) for i in range(21)];base=envelope(rows)
+        def reader(path,args,**kw):
+            out=copy.deepcopy(base);off=args['offset'];first=off==0
+            out.update(offset=off,segments=rows[off:off+20],count=len(rows[off:off+20]),has_more=first,next_offset=20 if first else None)
+            out['coverage']=self.local_page(stale=first,paused=first,end=None if first else NOW)['coverage']
+            return out
+        self.service.reader=reader;result=self.service.read()
+        self.assertEqual(result['total'],21);self.assertTrue(result['stale'])
+        self.assertTrue(result['coverage']['local_collection_paused'])
+        self.assertEqual(len(result['coverage']['local_gaps']),1)
+        self.assertEqual(result['coverage']['local_gaps'][0]['end_ms'],NOW)
+        self.assertEqual(result['coverage']['local_error']['code'],'lifelog_source_unavailable')
+
+    def test_local_metadata_validation_and_identity_fail_closed(self):
+        for change in ({'local_stale':'true'},{'local_collection_paused':1},{'last_local_success_ms':True},
+                       {'local_error':{'code':'private arbitrary text'}},{'gaps':[{'start_ms':1,'end_ms':0,'reason':'local_collection_failed'}]}):
+            self.page=self.local_page();self.page['coverage'].update(change)
+            with self.assertRaisesRegex(LifelogError,'lifelog_invalid_source'):self.service.read()
+        self.page=self.local_page();self.service.read();self.page['identity_current_verified']=False
+        with self.assertRaisesRegex(LifelogError,'lifelog_source_identity_changed'):self.service.read()
+
+    def test_historical_backfill_does_not_overwrite_current_local_coverage(self):
+        self.page=self.local_page();self.service.read()
+        self.service.ingest(envelope([segment(1)]))
+        with self.service._db() as db:
+            self.assertTrue(self.service._get(db,'last_upstream_local_coverage')['local_stale'])
+
 
 if __name__=='__main__':unittest.main()

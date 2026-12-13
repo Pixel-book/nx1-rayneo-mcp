@@ -96,7 +96,7 @@ def build(kind, args, settings, output, tools, java, javac, platform, api):
     source = ROOT / kind
     sources = sorted((source / "src").rglob("*.java"))
     hashes = {p.relative_to(ROOT).as_posix(): sha(p) for p in source.rglob("*") if p.is_file()}
-    version, code, min_sdk = ("0.3.4-public", 25, 33) if kind == "module" else ("0.5.1-public", 18, 30)
+    version, code, min_sdk = ("0.3.4-public", 25, 33) if kind == "module" else ("0.5.3-public", 21, 30)
     print("Building " + kind + " " + version, flush=True)
     with tempfile.TemporaryDirectory(prefix="nx1-public-" + kind + "-", dir=output) as temp:
         stage = Path(temp)

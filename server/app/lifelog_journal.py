@@ -63,7 +63,59 @@ def _query(date=None, after_updated_ms=None, offset=0, limit=100, snapshot_id=No
         raise LifelogError('lifelog_invalid_query', 400) from None
 
 
+def _local_coverage(page):
+    """Accept only the phone journal's bounded coverage contract, never arbitrary metadata."""
+    if 'identity_current_verified' in page and page['identity_current_verified'] is not True:
+        raise LifelogError('lifelog_account_mismatch', 409)
+    try:
+        coverage = page['coverage']
+        assert isinstance(coverage, dict)
+        stale = page.get('stale', False)
+        local_stale = coverage.get('local_stale', False)
+        paused = coverage.get('local_collection_paused', False)
+        assert all(type(value) is bool for value in (stale, local_stale, paused))
+        last = coverage.get('last_local_success_ms')
+        if last is not None: _int(last)
+        error = coverage.get('local_error')
+        if error is not None:
+            assert isinstance(error, dict) and isinstance(error.get('code'), str)
+            assert re.fullmatch(r'lifelog_[a-z_]{1,60}', error['code'])
+            error = {'code': error['code']}
+        gaps = coverage.get('gaps', [])
+        assert isinstance(gaps, list) and len(gaps) <= 100
+        normal = []
+        for gap in gaps:
+            assert isinstance(gap, dict) and gap['reason'] == 'local_collection_failed'
+            start, end = _int(gap['start_ms']), gap['end_ms']
+            if end is not None: assert _int(end) >= start
+            normal.append({'start_ms': start, 'end_ms': end, 'reason': gap['reason']})
+        return {'local_stale': stale or local_stale, 'local_collection_paused': paused,
+                'last_local_success_ms': last, 'local_error': error, 'gaps': normal,
+                'gaps_omitted': _int(coverage.get('gaps_omitted', 0), 0, 1000000000)}
+    except (AssertionError, KeyError, TypeError, LifelogError):
+        raise LifelogError('lifelog_invalid_source', 502) from None
+
+
+def _merge_local(first, current):
+    """Segment snapshots are frozen; live phone coverage may change between pages."""
+    if first is None: return current
+    gaps = {}
+    for gap in first['gaps'] + current['gaps']:
+        key = (gap['start_ms'], gap['reason'])
+        old = gaps.get(key)
+        ends = [value for value in (old.get('end_ms') if old else None, gap['end_ms']) if value is not None]
+        gaps[key] = dict(gap, end_ms=max(ends) if ends else None)
+    rows = sorted(gaps.values(), key=lambda row: row['start_ms'], reverse=True)
+    successes = [x for x in (first['last_local_success_ms'], current['last_local_success_ms']) if x is not None]
+    return {'local_stale': first['local_stale'] or current['local_stale'],
+            'local_collection_paused': first['local_collection_paused'] or current['local_collection_paused'],
+            'last_local_success_ms': max(successes) if successes else None,
+            'local_error': current['local_error'] or first['local_error'], 'gaps': rows[:100],
+            'gaps_omitted': max(first['gaps_omitted'], current['gaps_omitted']) + max(0, len(rows)-100)}
+
+
 def _normalise(page):
+    if isinstance(page, dict): _local_coverage(page)
     try:
         assert isinstance(page, dict) and page['source'] == SOURCE
         assert page['state'] in ('available', 'empty')
@@ -174,7 +226,7 @@ class LifelogService:
         if mismatch:
             raise LifelogError('lifelog_source_identity_changed', 409)
 
-    def _commit(self, page, rows, *, historical, token=None):
+    def _commit(self, page, rows, *, historical, token=None, local_coverage=None):
         self._identity(page['source_identity'])
         now, changed = self.clock(), 0
         with self._db() as db:
@@ -207,6 +259,7 @@ class LifelogService:
                 self._set(db, 'last_error', None)
                 self._set(db, 'last_upstream_as_of_ms', page['as_of_ms'])
                 self._set(db, 'last_upstream_snapshot_id', page['snapshot_id'])
+                self._set(db, 'last_upstream_local_coverage', local_coverage or _local_coverage(page))
                 if rows:
                     self._set(db, 'watermark', max(self._get(db, 'watermark', 0), max(x['updated_ms'] for x in rows)))
                 db.execute('UPDATE gaps SET end_ms=? WHERE end_ms IS NULL', (now,))
@@ -231,6 +284,7 @@ class LifelogService:
             watermark = self._get(db, 'watermark')
             full = now-self._get(db, 'last_full_at_ms', 0) >= 600000
         started, rows, first, seen, offset = time.monotonic(), [], None, set(), 0
+        local_coverage = None
         try:
             reader = self.reader
             if reader is None:
@@ -247,6 +301,7 @@ class LifelogService:
                     query['snapshot_id'] = first['snapshot_id']
                 page = reader('/v1/lifelog', query, timeout=min(12, remaining))
                 items = _normalise(page)
+                local_coverage = _merge_local(local_coverage, _local_coverage(page))
                 if len(items) > query['limit']:
                     raise LifelogError('lifelog_invalid_source', 502)
                 self._identity(page['source_identity'])
@@ -261,7 +316,7 @@ class LifelogService:
                 if not page['has_more']:
                     if len(rows) != first['total'] or page.get('next_offset') is not None:
                         raise LifelogError('lifelog_invalid_source', 502)
-                    result = self._commit(first, rows, historical=False, token=token)
+                    result = self._commit(first, rows, historical=False, token=token, local_coverage=local_coverage)
                     if full:
                         with self._db() as db:
                             self._set(db, 'last_full_at_ms', now)
@@ -314,10 +369,11 @@ class LifelogService:
                 'SELECT payload FROM segments'+where+' ORDER BY first_seen,id LIMIT ? OFFSET ?', params+[limit,offset])]
             more = offset+len(selected) < len(rows)
             gaps = [dict(r) for r in db.execute('SELECT start_ms,end_ms,reason FROM gaps ORDER BY id DESC LIMIT 100')]
+            local = self._get(db, 'last_upstream_local_coverage', {})
             return {'state': 'available' if rows else 'empty', 'source': 'private_lifelog_journal',
               'source_identity': identity, 'upstream_source': SOURCE, 'timezone': 'Asia/Shanghai',
               'time_basis': 'phone_received_not_audio', 'as_of_ms': self.clock(),
-              'device_online': outcome['device_online'], 'stale': not outcome['ok'],
+              'device_online': outcome['device_online'], 'stale': not outcome['ok'] or local.get('local_stale', False),
               'identity_current_verified': outcome['ok'], 'last_success_at_ms': self._get(db, 'last_success_at_ms'),
               'error': None if outcome['ok'] else {'code': outcome['error'], 'status': outcome['status']},
               'snapshot_id': snapshot, 'date': date, 'after_updated_ms': after_updated_ms,
@@ -329,6 +385,10 @@ class LifelogService:
                 'scope': 'successfully_observed_cache_rows_only', 'collection_started_ms': self._get(db, 'collection_started_ms'),
                 'missing': ['collection_started_late', 'possible_between_poll_gaps', 'historical_archive_not_read', 'audio_timestamps_unavailable'],
                 'historical_backfill_rows': self._get(db, 'historical_ingest_count', 0), 'gaps': gaps,
+                'local_stale': local.get('local_stale', False),
+                'local_collection_paused': local.get('local_collection_paused', False),
+                'last_local_success_ms': local.get('last_local_success_ms'), 'local_error': local.get('local_error'),
+                'local_gaps': local.get('gaps', []), 'local_gaps_omitted': local.get('gaps_omitted', 0),
                 'gaps_omitted': max(0, db.execute('SELECT COUNT(*) FROM gaps').fetchone()[0]-len(gaps)),
                 'empty_means': 'no_matching_observed_rows_not_no_recording'}}
 

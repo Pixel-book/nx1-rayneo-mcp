@@ -13,3 +13,5 @@ relay-target
 *.apk
 *.jar
 lifelog_lib/
+background-before.json
+background-*-receipt.json

@@ -11,6 +11,7 @@ from pathlib import Path
 from device_config import APP_FLUTTER, APP_DATA
 ROOT=APP_FLUTTER/'appLog'
 VOICE_ROOT=APP_DATA/'files/nx1-issues-v1'
+NETWORK_ROOT=Path('/data/user/0/io.seagull.nx1.display/files/study-link').absolute()
 ZONE=timezone(timedelta(hours=8))
 DAY_MS=86400000
 MAX_BYTES=2*1024*1024
@@ -18,6 +19,9 @@ MAX_LINE=65536
 STAMP=re.compile(r'(?<!\d)(20\d\d-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(?:[.,](\d{1,6}))?')
 NAME=re.compile(r'(20\d\d-\d\d-\d\d)/(?:\1-([0-2]\d)\.log|native_android_(20\d\d)_([01]\d)_([0-3]\d)\.log)')
 VOICE_NAME=re.compile(r'voice/(\d{13})-(voice-([a-f0-9]{16})-([a-z_]{1,64}))\.json')
+NETWORK_CODES=frozenset('link_default_lost link_system_blocked link_recheck_failed link_mcp_unreachable link_dns_failed link_timeout link_tls_failed link_both_failed link_recheck_declined link_path_recovered'.split())
+NETWORK_PHASE=r'guard_(?:none|pending|(?:cell|wifi|other)_(?:vpn|direct)_(?:valid|unknown))_(?:offline|policy|dns|connect|route|timeout|tls|other|protocol|https)_p[01]_t[0-6]_m[01]_i[01]'
+NETWORK_NAME=re.compile(r'network/(\d{13})-('+'|'.join(sorted(NETWORK_CODES))+r')-('+NETWORK_PHASE+r')\.evt')
 VOICE_FAILURES=frozenset('semantic_failed semantic_deadline semantic_model_timeout semantic_model_not_ready semantic_model_rejected semantic_model_start_failed semantic_model_native_error semantic_model_invalid_output semantic_model_action_rejected semantic_model_bridge_failure semantic_model_incomplete query_timeout query_incomplete read_unavailable unconfirmed authorization_required account_unavailable context_stale session_expired transport_error'.split())
 PAYLOAD=re.compile(r'onAsrResult|onNlpResult|onAlwaysOnResponse|\bpreview\b|\b(?:text|content|prompt|answer)\s*[:=]',re.I)
 
@@ -67,7 +71,9 @@ def parse_event(line,filename,offset):
 def encode_cursor(state,key):
     raw=zlib.compress(json.dumps(state,separators=(',',':')).encode(),9)
     token=base64.urlsafe_b64encode(raw).decode().rstrip('=')
-    return 'd1.'+token+'.'+hmac.new(key.encode(),token.encode(),hashlib.sha256).hexdigest()
+    result='d1.'+token+'.'+hmac.new(key.encode(),token.encode(),hashlib.sha256).hexdigest()
+    if len(result)>32768:raise DiagnosticsError('diagnostics_inventory_limit')
+    return result
 
 def decode_cursor(cursor,key,now_ms):
     try:
@@ -83,14 +89,14 @@ def decode_cursor(cursor,key,now_ms):
                 or type(data['index']) is not int or not 0<=data['index']<=len(data['files'])
                 or type(data['position']) is not int or data['position']<0 or type(data['skip']) is not bool or type(data['gapped']) is not bool):raise ValueError()
         for f in data['files']:
-            if (not isinstance(f,list) or len(f)!=5 or not isinstance(f[0],str) or not (NAME.fullmatch(f[0]) or VOICE_NAME.fullmatch(f[0]))
+            if (not isinstance(f,list) or len(f)!=5 or not isinstance(f[0],str) or not (NAME.fullmatch(f[0]) or VOICE_NAME.fullmatch(f[0]) or NETWORK_NAME.fullmatch(f[0]))
                     or any(type(n) is not int or n<0 for n in f[1:]) or f[2]>f[1]):raise ValueError()
         if now_ms>data['to']+3600000:raise DiagnosticsError('diagnostics_cursor_expired',409)
         return data
     except DiagnosticsError:raise
     except Exception:raise DiagnosticsError('diagnostics_invalid_cursor',400) from None
 
-def inventory(root,lower,upper,voice_root=VOICE_ROOT):
+def inventory(root,lower,upper,voice_root=VOICE_ROOT,network_root=NETWORK_ROOT):
     files=[];gaps=[];start=datetime.fromtimestamp(lower/1000,ZONE).date();end=datetime.fromtimestamp(upper/1000,ZONE).date()
     day=start
     while day<=end:
@@ -128,7 +134,37 @@ def inventory(root,lower,upper,voice_root=VOICE_ROOT):
         if len(selected)>512:
             gaps.append({'code':'module_log_file_limit','source':'voice','from_ms':lower,'to_ms':upper});selected=selected[-512:]
         files.extend(selected)
+    if network_root.resolve()!=network_root:raise DiagnosticsError('diagnostics_network_directory_unavailable')
+    if network_root.is_dir():
+        selected=[]
+        for path in sorted(network_root.iterdir()):
+            name='network/'+path.name;match=NETWORK_NAME.fullmatch(name)
+            if not match or not lower<=int(match[1])<=upper:continue
+            try:info=path.lstat()
+            except FileNotFoundError:
+                gaps.append({'code':'network_event_missing_during_scan','source':'device_network','from_ms':lower,'to_ms':upper});continue
+            if not stat.S_ISREG(info.st_mode) or info.st_size!=0:
+                gaps.append({'code':'network_event_invalid','source':'device_network','from_ms':lower,'to_ms':upper});continue
+            selected.append([name,0,0,info.st_ino,info.st_mtime_ns])
+        capacity=min(128,max(0,800-len(files)))
+        clipped=len(selected)>capacity
+        selected=selected[-capacity:] if capacity else []
+        while selected:
+            try:
+                encode_cursor({'v':1,'from':lower,'to':upper,'files':files+selected,'index':0,'position':0,'skip':False,'gapped':True},'size-only')
+                break
+            except DiagnosticsError:
+                selected.pop(0);clipped=True
+        if clipped:gaps.append({'code':'network_event_file_limit','source':'device_network','from_ms':lower,'to_ms':upper})
+        files.extend(selected)
     return files,gaps
+
+
+def network_event(filename):
+    match=NETWORK_NAME.fullmatch(filename)
+    if not match:raise ValueError('invalid_network_event')
+    return {'event_id':hashlib.sha256(('nx1-study-link-v1:'+filename).encode()).hexdigest(),
+            'timestamp_ms':int(match[1]),'source':'device_network','code':match[2],'phase':match[3],'count':1}
 
 def voice_event(blob,filename):
     match=VOICE_NAME.fullmatch(filename)
@@ -160,18 +196,23 @@ def voice_event(blob,filename):
 def network_state(raw):
     out={'active_transport':'unknown','vpn':None,'validated':None}
     active=re.search(r'(?m)^Active default network: (\d+)\s*$',raw)
-    if not active:return out
-    hits=[]
+    agents=[]
     for line in raw.splitlines():
         if not re.match(r'^\s*NetworkAgentInfo',line):continue
         match=re.search(r'NetworkAgentInfo\{network\{(\d+)\}',line)
-        if match and match[1]==active[1]:hits.append(line)
+        trans=re.search(r'Transports: ([A-Z_]+(?:[&|][A-Z_]+)*)',line);caps=re.search(r'Capabilities: ([A-Z_]+(?:[&|][A-Z_]+)*)',line)
+        if not match or not trans or not caps:continue
+        tokens=set(re.split('[&|]',trans[1]));cap=set(re.split('[&|]',caps[1]))
+        connected=bool(re.search(r'\bCONNECTED\b',line)) and not re.search(r'\bDISCONNECTED\b|\bDISCONNECTING\b',line)
+        agents.append((match[1],tokens,cap,connected))
+    # Device-wide agent presence only; this does not identify a particular UID's route.
+    if agents:out['vpn']=any('VPN' in tokens and 'INTERNET' in caps and connected for _,tokens,caps,connected in agents)
+    if not active:return out
+    hits=[a for a in agents if a[0]==active[1]]
     if len(hits)!=1:return out
-    trans=re.search(r'Transports: ([A-Z_&]+)',hits[0]);caps=re.search(r'Capabilities: ([A-Z_&]+)',hits[0])
-    if not trans or not caps:return out
-    tokens=set(trans[1].split('&'));cap=set(caps[1].split('&'))
-    out['active_transport']='wifi' if tokens=={'WIFI'} else 'cellular' if tokens=={'CELLULAR'} else 'other'
-    out['vpn']='VPN' in tokens or 'NOT_VPN' not in cap;out['validated']='VALIDATED' in cap
+    _,tokens,cap,_=hits[0];physical=tokens-{'VPN'}
+    out['active_transport']='wifi' if physical=={'WIFI'} else 'cellular' if physical=={'CELLULAR'} else 'other'
+    out['validated']='VALIDATED' in cap
     return out
 
 def light_state():
@@ -195,7 +236,7 @@ def light_state():
     except (OSError,ValueError):pass
     return out
 
-def read_diagnostics(*,key,after_ms=None,cursor=None,limit=100,root=ROOT,voice_root=VOICE_ROOT,now_ms=None,include_state=True):
+def read_diagnostics(*,key,after_ms=None,cursor=None,limit=100,root=ROOT,voice_root=VOICE_ROOT,network_root=NETWORK_ROOT,now_ms=None,include_state=True):
     now_ms=time.time_ns()//1000000 if now_ms is None else now_ms
     if type(limit) is not int or not 1<=limit<=200:raise DiagnosticsError('diagnostics_invalid_limit',400)
     if root.resolve()!=root:raise DiagnosticsError('diagnostics_log_directory_unavailable')
@@ -206,15 +247,16 @@ def read_diagnostics(*,key,after_ms=None,cursor=None,limit=100,root=ROOT,voice_r
     else:
         lower=now_ms-900000 if after_ms is None else after_ms
         if type(lower) is not int or not max(0,now_ms-7*DAY_MS)<=lower<=now_ms:raise DiagnosticsError('diagnostics_window_out_of_range',400)
-        files,gaps=inventory(root,lower,now_ms,voice_root)
+        files,gaps=inventory(root,lower,now_ms,voice_root,network_root)
         state={'v':1,'from':lower,'to':now_ms,'files':files,'index':0,'position':0,'skip':False,'gapped':bool(gaps)}
     events=[];examined=0;read_bytes=0
     while state['index']<len(state['files']) and len(events)<limit and read_bytes<MAX_BYTES:
         name,head,start,inode,mtime=state['files'][state['index']];is_voice=VOICE_NAME.fullmatch(name) is not None
-        path=voice_root/name[6:] if is_voice else root/name
+        is_network=NETWORK_NAME.fullmatch(name) is not None
+        path=network_root/name[8:] if is_network else voice_root/name[6:] if is_voice else root/name
         pos=max(state['position'],start);first=state['position']==0;examined+=1
         def gap(code):
-            state['gapped']=True;gaps.append({'code':code,'source':'voice' if is_voice else 'device','from_ms':state['from'],'to_ms':state['to']})
+            state['gapped']=True;gaps.append({'code':code,'source':'device_network' if is_network else 'voice' if is_voice else 'device','from_ms':state['from'],'to_ms':state['to']})
         try:
             if path.resolve()!=path:
                 gap('log_path_changed');state['index']+=1;state['position']=0;state['skip']=False;continue
@@ -223,6 +265,10 @@ def read_diagnostics(*,key,after_ms=None,cursor=None,limit=100,root=ROOT,voice_r
                 info=os.fstat(f.fileno())
                 if not stat.S_ISREG(info.st_mode) or info.st_ino!=inode or info.st_size<head:
                     gap('official_log_rotated_or_truncated');state['index']+=1;state['position']=0;state['skip']=False;continue
+                if is_network:
+                    if head!=0 or start!=0 or info.st_size!=0 or info.st_mtime_ns!=mtime:gap('network_event_invalid_or_changed')
+                    else:events.append(network_event(name))
+                    state['index']+=1;state['position']=0;state['skip']=False;continue
                 if is_voice:
                     if head>MAX_BYTES-read_bytes:break
                     if head>8192 or info.st_size!=head or info.st_mtime_ns!=mtime:gap('module_log_invalid_or_changed')
@@ -260,6 +306,7 @@ def read_diagnostics(*,key,after_ms=None,cursor=None,limit=100,root=ROOT,voice_r
             'has_more':more,'next_cursor':encode_cursor(state,key) if more else None,
             'scan':{'window_from_ms':state['from'],'window_to_ms':state['to'],'files_examined':examined,'bytes_read':read_bytes,
                     'module_voice_files':sum(1 for f in state['files'] if VOICE_NAME.fullmatch(f[0])),
+                    'module_network_files':sum(1 for f in state['files'] if NETWORK_NAME.fullmatch(f[0])),
                     'budget_exhausted':more and read_bytes>=MAX_BYTES,'complete_within_available_files':not more and not state['gapped'],
-                    'coverage_scope':'allowlisted_events_in_available_official_logs_only'},
+                    'coverage_scope':'allowlisted_events_in_available_official_and_own_logs_only'},
             'gaps':gaps,'state':light_state() if include_state else None}

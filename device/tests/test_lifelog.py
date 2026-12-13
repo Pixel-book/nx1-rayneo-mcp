@@ -56,8 +56,10 @@ class Tests(unittest.TestCase):
   exec(compile(ast.Module(body=[node],type_ignores=[]),'records.Handler','exec'),scope)
   handler=object.__new__(scope['Handler']);handler.authorized=lambda:True
   calls=[];responses=[];handler.respond=lambda code,data:responses.append((code,data))
-  def fake(**kw):calls.append(kw);return self.p([],**kw)
-  with patch.object(life,'read_lifelog',fake):
+  import offline_lifelog
+  from offline_lifelog_store import _query
+  def fake(**kw):calls.append(kw);_query(**kw);return self.p([],**kw)
+  with patch.object(offline_lifelog,'read_preserved_lifelog',fake):
    handler.path='/v1/lifelog?date=2026-12-12&limit=100&after_updated_ms=0';handler.do_GET()
    self.assertEqual(responses[-1][0],200);self.assertEqual(calls[-1]['limit'],100)
    for query in ('limit=101','limit=one','limit=1&limit=2','endpoint=http://x','date='):

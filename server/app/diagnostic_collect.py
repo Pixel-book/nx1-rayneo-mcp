@@ -20,7 +20,10 @@ GROUPS = {
   'caption_link': ('captions', {'caption_link_disconnected','caption_timeout','caption_error'}, {'caption_link_connected'}),
   'bluetooth': ('bluetooth', {'bluetooth_link_disconnected','bluetooth_disconnected','bluetooth_connection_failed'},
                 {'bluetooth_connected','bluetooth_link_connected'}),
-  'always_on_socket': ('lifelog', {'always_on_socket_disconnect'}, {'always_on_socket_connected'})}
+  'always_on_socket': ('lifelog', {'always_on_socket_disconnect'}, {'always_on_socket_connected'}),
+  'network_path': ('device_network', {'link_default_lost','link_both_failed','link_recheck_failed',
+      'link_recheck_declined','link_mcp_unreachable','link_system_blocked','link_dns_failed',
+      'link_tls_failed','link_timeout'}, {'link_path_recovered'})}
 
 
 class CollectionError(Exception):
@@ -216,7 +219,8 @@ class DiagnosticCollector:
             if kind!='failure':continue
             diagnostic=item.get('diagnostic',{})
             receipt=self.store.record({**diagnostic,'source':item['source'],'event_id':'phone-diagnostics:'+item['event_id'],
-              'error_code':item['code'],'phase':item['phase'],'module':diagnostic.get('module','official_log'),
+              'error_code':item['code'],'phase':item['phase'],
+              'module':'nx1-network' if group=='network_path' else diagnostic.get('module','official_log'),
               'occurred_at_ms':item['timestamp_ms'],
               'metadata':{'occurrences':item['count'],'time_basis':'device_wall'}})
             if group:

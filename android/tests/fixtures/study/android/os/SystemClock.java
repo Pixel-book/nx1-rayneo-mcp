@@ -1,0 +1,1 @@
+package android.os;public class SystemClock{public static long clock=1000;public static long elapsedRealtime(){return clock;}}

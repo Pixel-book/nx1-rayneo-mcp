@@ -177,6 +177,8 @@ public final class ReplyActivity extends Activity {
     private void showInbox() {
         startPage("inbox");
         header("待回复", "连接", this::showSettings);
+        add(button("上课网络 · 检查与重连", () -> startActivity(new android.content.Intent(this, LinkActivity.class)), false), 8);
+        add(label(WechatWritePolicy.NOTICE, 14, MUTED, false), 8);
         add(button("查微信 · 找联系人", this::showQuickQuery, false), 10);
         List<ReplyInbox.Message> waiting = waiting();
         String scope = demo ? "演示会话 · " : complete ? "微信 · " : "本次已查到 ";
@@ -323,7 +325,7 @@ public final class ReplyActivity extends Activity {
             add(button("用自有模型拟稿", () -> modelDraft(peer, sampleText), false), 8);
         }
         add(button("语音输入", this::voice, false), 8);
-        voiceHint = label(demo ? "草稿自动保存在本机。演示会话不会发送消息。" : "草稿仅保存在本机。请在微信中自行发送。", 14, MUTED, false);
+        voiceHint = label(demo ? "草稿自动保存在本机。演示会话不会发送消息。" : "学习稳定版仅保留本机草稿，微信发送已关闭。", 14, MUTED, false);
         voiceHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         add(voiceHint, 8);
         if (demo) add(button("模拟本人已回复", () -> {
@@ -676,9 +678,9 @@ public final class ReplyActivity extends Activity {
     private void voiceWechatSettings() {
         boolean authorized = voiceWechat.isAuthorized();
         add(label("语音微信", 19, INK, true), 16);
-        add(label(authorized ? "本机已保存独立发送授权。只向已允许直接发送的会话发出你明确口述的内容。"
-                : "单独授权读取联系人和发送普通文本。只读连接继续保留。", 14, MUTED, false), 4);
-        Button action = button(authorized ? "撤销语音发送授权" : "授权语音发微信", () -> {
+        add(label(authorized ? "本机连接仅用于读取。已有授权保持兼容，学习稳定版已硬关闭微信发送。"
+                : "单独授权读取联系人和会话；学习稳定版不申请新的发送授权。", 14, MUTED, false), 4);
+        Button action = button(authorized ? "撤销语音微信连接" : "授权语音读取微信", () -> {
             if (voiceAuthorizing || voiceRevoking) return;
             if (voiceWechat.isAuthorized()) {
                 voiceRevoking = true;
@@ -697,7 +699,7 @@ public final class ReplyActivity extends Activity {
                     if (isFinishing() || isDestroyed()) return;
                     if ("settings".equals(page)) showSettings();
                     if (result.error != null && !result.error.isEmpty()) {
-                        new AlertDialog.Builder(this).setTitle("语音发送尚未连接")
+                        new AlertDialog.Builder(this).setTitle("语音读取尚未连接")
                                 .setMessage(result.error).setPositiveButton("知道了", null).show();
                     }
                 });

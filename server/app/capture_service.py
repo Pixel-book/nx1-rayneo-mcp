@@ -145,11 +145,14 @@ class CaptureService:
             WHERE state IN ('running','idle','offline') AND deadline_ms<=?""", (now,))
 
     def _prune(self, db, now):
-        rows = db.execute("""SELECT capture_id,ended_ms FROM captures
+        rows = db.execute("""SELECT capture_id,ended_ms,activity FROM captures
             WHERE state NOT IN ('running','idle','offline') AND purged_ms IS NULL
             ORDER BY ended_ms DESC,created_ms DESC,capture_id DESC""").fetchall()
-        for index, row in enumerate(rows):
-            if index < KEEP_COUNT and row["ended_ms"] is not None and row["ended_ms"] >= now - KEEP_MS:
+        groups = {False: 0, True: 0}
+        for row in rows:
+            historical = row['activity'] == 'device_preserved_history'
+            index = groups[historical]; groups[historical] += 1
+            if index < (128 if historical else KEEP_COUNT) and row["ended_ms"] is not None and row["ended_ms"] >= now - KEEP_MS:
                 continue
             base = self._journal_path(row["capture_id"])
             for suffix in ("", "-wal", "-shm", "-journal"):
@@ -168,6 +171,7 @@ class CaptureService:
         if row is None:
             return {"capture_id": None, "state": "none", "active": False}
         return {"capture_id": row["capture_id"], "state": row["state"], "active": row["state"] in ACTIVE,
+                "historical": row['activity'] == 'device_preserved_history',
                 "activity": row["activity"], "duration_minutes": row["duration_minutes"], "poll_seconds": row["poll_seconds"],
                 "created_ms": row["created_ms"], "deadline_ms": row["deadline_ms"], "next_poll_ms": row["next_poll_ms"],
                 "ended_ms": row["ended_ms"], "last_poll_ms": row["last_poll_ms"], "last_success_ms": row["last_success_ms"],
@@ -224,7 +228,12 @@ class CaptureService:
             self._expire(db, self._now())
             row = self._find(db, capture_id)
             db.commit()
-            return self._view(row)
+            result = self._view(row)
+        if capture_id is None:
+            from capture_preserved import history
+            preserved = history(self)
+            if preserved['configured']: result['preserved_history'] = preserved
+        return result
 
     def stop(self, capture_id):
         self._id(capture_id)
@@ -259,6 +268,9 @@ class CaptureService:
             row = self._find(db, capture_id)
             if row["purged_ms"] is not None:
                 raise CaptureError("capture_data_expired", 410)
+            if row['activity'] == 'device_preserved_history':
+                state = db.execute('SELECT identity_blocked FROM preserved_sync WHERE id=1').fetchone()
+                if state is None or state[0]: raise CaptureError('caption_preserved_account_changed', 409)
             with self._journal(capture_id) as journal:
                 try:
                     if view=='timeline':
@@ -273,7 +285,10 @@ class CaptureService:
             if not isinstance(data, dict):
                 raise CaptureError("capture_journal_unavailable", 503)
             db.commit()
-            return dict(data, capture=self._view(row), view=view)
+            result = dict(data, capture=self._view(row), view=view)
+            if row['activity'] == 'device_preserved_history':
+                result.update(historical=True, original_activity='ended_or_unknown')
+            return result
 
     def settings(self, mode='status', duration_minutes=None):
         if mode not in ('status','on','off') or duration_minutes is not None and (

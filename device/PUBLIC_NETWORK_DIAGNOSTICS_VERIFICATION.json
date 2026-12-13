@@ -1,0 +1,36 @@
+{
+  "public_sources_only": true,
+  "tests_use_only_synthetic_inputs": true,
+  "windows_full_device_suite": {
+    "tests_run": 113,
+    "passed": true,
+    "skipped": 5
+  },
+  "android_diagnostics_suite": {
+    "tests_run": 23,
+    "passed": true,
+    "skipped": 0,
+    "uses_private_parser_configuration": true,
+    "production_event_files_created": 0
+  },
+  "source_sha256": {
+    "device_diagnostics.py": "009fb0bb8b0f82e0ba6f78ec63e17b4eddc67f2d7da8fd4100e2e0397b9c0c08",
+    "tests/test_diagnostics.py": "218933c753c158cbd2aa1ea7ed81d1ab98f2978aae3d06c406494b8c649df10a",
+    "tests/test_network_diagnostics.py": "dd76306eaee0fbc484420ea500878d4ab2fcf673daf6a497609a8b8bec93c247"
+  },
+  "scope": [
+    "zero-byte fixed-directory network events",
+    "strict filename and context whitelist",
+    "stable event IDs",
+    "frozen signed-cursor pagination",
+    "128 additional event maximum",
+    "invalid or changed source gaps",
+    "symlink rejection",
+    "mixed VPN transport presence without per-UID claims",
+    "legacy voice and official log compatibility"
+  ],
+  "not_verified": [
+    "real network failure or recovery event from the Android component",
+    "per-application VPN routing"
+  ]
+}

@@ -219,6 +219,47 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(self.collector.status()['unclassified_event_count'],1)
         self.assertEqual(self.store.list()['total'],0)
 
+    def test_network_guard_fixed_failures_are_metadata_only_network_module(self):
+        codes=['link_default_lost','link_both_failed','link_recheck_failed','link_recheck_declined',
+          'link_mcp_unreachable','link_system_blocked','link_dns_failed','link_tls_failed','link_timeout']
+        self.response=page([dict(event(i,'device_network'),code=code,phase='guard_probe')
+          for i,code in enumerate(codes)])
+        self.assertTrue(self.collector.collect()['ok'])
+        rows=self.store.list()['items'];self.assertEqual(len(rows),len(codes))
+        self.assertEqual({r['error_code'] for r in rows},set(codes))
+        for row in rows:
+            self.assertEqual(row['module'],'nx1-network');self.assertEqual(row['status'],'open')
+            stored=self.store.read(row['id'])
+            self.assertFalse(stored.get('user_utterance'));self.assertFalse(stored.get('assistant_display'))
+        self.assertTrue(self.collector.collect()['ok']);self.assertEqual(self.store.list()['total'],9)
+
+    def test_network_recovery_matches_latest_fault_and_never_resolves_or_duplicates(self):
+        old=dict(event(1,'device_network'),code='link_default_lost',phase='guard_probe',timestamp_ms=NOW-5000)
+        recent=dict(event(2,'device_network'),code='link_tls_failed',phase='guard_probe',timestamp_ms=NOW-3000)
+        recovery=dict(event(3,'device_network'),code='link_path_recovered',phase='guard_probe',timestamp_ms=NOW-1000)
+        self.response=page([recovery,old,recent]);self.assertTrue(self.collector.collect()['ok'])
+        rows=self.store.list()['items'];self.assertEqual(len(rows),2)
+        newest=next(r for r in rows if r['error_code']=='link_tls_failed')
+        self.assertEqual(newest['machine_outcome'],'recovered');self.assertEqual(newest['status'],'open')
+        self.assertNotEqual(next(r for r in rows if r['error_code']=='link_default_lost')['machine_outcome'],'recovered')
+        self.assertTrue(self.collector.collect()['ok'])
+        self.assertEqual(self.store.read(newest['id'])['observation_count'],1)
+        self.assertEqual(self.collector.status()['last_recoveries'][0]['group'],'network_path')
+
+    def test_network_recovery_requires_correct_source_recent_group_and_no_diagnostic(self):
+        old=dict(event(1,'device_network'),code='link_timeout',phase='guard_probe',timestamp_ms=NOW-1900000)
+        other=dict(event(2,'bluetooth'),code='link_timeout',phase='connect',timestamp_ms=NOW-2000)
+        recovery=dict(event(3,'device_network'),code='link_path_recovered',phase='guard_probe',timestamp_ms=NOW-1000)
+        self.response=page([old,other,recovery]);self.response['scan']['window_from_ms']=NOW-2000000
+        self.assertTrue(self.collector.collect()['ok']);self.assertEqual(self.store.list()['total'],2)
+        self.assertTrue(all(r['machine_outcome']!='recovered' for r in self.store.list()['items']))
+        self.assertEqual(next(r for r in self.store.list()['items'] if r['source']=='bluetooth')['module'],'official_log')
+        self.assertEqual(self.collector.status()['unmatched_recovery_count'],1)
+        self.assertTrue(self.collector.collect()['ok']);self.assertEqual(self.collector.status()['unmatched_recovery_count'],1)
+        self.response=page([dict(recovery,diagnostic={'module':'nx1-network','user_utterance':'synthetic'})])
+        self.assertFalse(self.collector.collect()['ok'])
+        self.assertEqual(self.collector.status()['last_error'],'diagnostics_invalid_response')
+
     def test_recovery_never_matches_other_group_future_or_older_than_thirty_minutes(self):
         old=dict(event(1),code='bluetooth_disconnected',timestamp_ms=NOW-1900000)
         future=dict(event(2),code='bluetooth_disconnected',timestamp_ms=NOW-500)

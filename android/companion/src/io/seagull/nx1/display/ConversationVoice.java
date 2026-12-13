@@ -74,6 +74,8 @@ final class ConversationVoice {
             throw new IllegalArgumentException("invalid_conversation_intent");
         JSONObject command=new JSONObject(VoiceIntent.encode(intent));
         String action=intent.action;
+        if (WechatWritePolicy.isSendAction(action))
+            return result("not_sent",WechatWritePolicy.NOTICE,callId).put("sent",false);
         if(VoiceIntent.WECHAT_SEND.equals(action) && !WechatSendEvidence.full(utterance,intent)
                 || "wechat_send_draft".equals(action) && !WechatSendEvidence.draft(utterance))
             return result("not_sent","这句的发送要求没能确认，消息未发出。",callId).put("sent",false);
@@ -175,7 +177,7 @@ final class ConversationVoice {
             if(!state.view().draft.isEmpty())return result("draft",describe(state.view()),callId);
             if(!before.recipientQuery.isEmpty()) {
                 suggestionRequest=null;modelMode="";
-                return result("selected","已选"+shortText(state.view().selected.label,24)+"。可以说正文，或让我查看消息拟回复；明确说发送才会发出。",callId);
+                return result("selected","已选"+shortText(state.view().selected.label,24)+"。可以说正文，或让我查看消息拟回复；学习稳定版不会发送。",callId);
             }
             return selected(callId,api);
         }
@@ -199,7 +201,7 @@ final class ConversationVoice {
         }
         if("wechat_dictate_mode".equals(action)) {
             if(!state.choose(3))return result("selection_required","请先选一个联系人。",callId);
-            suggestionRequest=null; modelMode=""; return result("dictating","请说正文；说完后还可以修改，明确说发送才会发出。",callId);
+            suggestionRequest=null; modelMode=""; return result("dictating","请说正文；说完后还可以修改，学习稳定版不会发送。",callId);
         }
         if("wechat_dictate".equals(action)||"wechat_revise".equals(action)) {
             if("wechat_revise".equals(action) && (!"revise".equals(modelMode) || suggestionRequest==null
@@ -356,10 +358,10 @@ final class ConversationVoice {
             boolean partial=!view.account.isEmpty() && view.account.equals(current.account) && current.chat.isEmpty() && current.partial;
             return listText(view,partial,!view.recipientQuery.isEmpty());
         }
-        if(view.stage==WechatConversationState.Stage.DICTATING)return "请说正文，还可以继续修改。明确说发送才会发出。";
+        if(view.stage==WechatConversationState.Stage.DICTATING)return "请说正文，还可以继续修改。学习稳定版不会发送。";
         if(view.stage==WechatConversationState.Stage.SUGGESTIONS && view.suggestions.size()==2)
             return "1、"+shortText(view.suggestions.get(0),52)+" 2、"+shortText(view.suggestions.get(1),52)+" 3、自己口述。选编号不会发送。";
-        if(!view.draft.isEmpty())return "给"+shortText(view.selected.label,20)+"的草稿："+shortText(view.draft,100)+"。可以继续修改，明确说发送才发。";
+        if(!view.draft.isEmpty())return "给"+shortText(view.selected.label,20)+"的草稿："+shortText(view.draft,100)+"。可以继续修改，学习稳定版不会发送。";
         return "已选"+shortText(view.selected.label,24)+"，可以生成建议或自己口述。";
     }
     static String shortText(String text,int maximum) {

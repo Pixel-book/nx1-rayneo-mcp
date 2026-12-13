@@ -1,0 +1,46 @@
+{
+  "public_sources_only": true,
+  "linux": {
+    "platform": "linux",
+    "tests_run": 103,
+    "skipped": 0,
+    "passed": true,
+    "failures": [],
+    "real_account_or_device_used": false
+  },
+  "windows": {
+    "tests_run": 103,
+    "passed": true,
+    "skipped": 4
+  },
+  "tests_use_only_synthetic_inputs": true,
+  "private_deployment_or_data_included": false,
+  "source_sha256": {
+    "offline_lifelog.py": "ed69a08397d32b29709dca6aee6b9496b97b9a0a7bdb2f32fa5eb291eb9daa67",
+    "offline_lifelog_store.py": "0f754020cbc0e2b06207b8efc47e9a6f3a52ef0a5fbafcbc80ad455b1f667db1",
+    "offline_captions.py": "78ec823e169a8da21552777185e387c3a01f75aceca052458e27d1650b389db1",
+    "offline_caption_store.py": "7ed9cdd11c778ff5fb86135f415d3a9c6f40ec0c1bafeb80133acb82a42cfffa",
+    "offline_readers.py": "688770df5f80ca628eded745cd811996c7c43b2dfe9bcfc2748a7f7c8a1f1d27",
+    "records.py": "575858d04dcd00bef864510d4e8733525e12926378ef1e02b9cec1668adc7176",
+    "install-device.sh": "5ecdd9523cfef03626563698ae8d700eb0043b7a44933601efa2dced675c0a97",
+    "PUBLIC_DEVICE.md": "8d92728611a69ba65302183d79b79e8355b27868a073e5791b893f472a8d7fff",
+    "tests/test_offline_lifelog.py": "f6286be4889f66c53f0ea1148da8421eefb5295b3eb0bcb1a1f6fd24cec91e92",
+    "tests/test_offline_captions.py": "0d3ac48814ada88719ae3b11848f707dc6620473f6be49c8de1ca88072e6a936",
+    "tests/test_public_device.py": "d79847165a9b4c718cd759b2a8e6da92621aa37202043c8cd379da071a794699",
+    "tests/test_lifelog.py": "4fd3ad82b682c6582340bc5d2f42352b402ec0323228d15b0153b3c6ab3d78e1"
+  },
+  "scope": [
+    "offline retention",
+    "revisions and duplicate prevention",
+    "same-account stale recovery",
+    "identity failure blocks history",
+    "fixed-window pagination",
+    "real loopback authentication",
+    "Linux file notifications and file permissions"
+  ],
+  "not_verified": [
+    "real account access on an arbitrary device",
+    "real classroom interruption or real network disconnection",
+    "vendor compatibility beyond original reader contracts"
+  ]
+}

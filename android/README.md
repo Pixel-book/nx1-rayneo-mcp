@@ -1,8 +1,12 @@
 # Android module and companion
 
-This directory contains the project-owned module based on 0.3.4 and companion based on 0.5.1. It retains the original RayNeo application, firmware and pairing. The module recognizes only application builds 554 and 579 with the expected vendor signing certificate; other builds fail the compatibility check.
+This directory contains the project-owned module based on 0.3.4 and study companion based on 0.5.3. It retains the original RayNeo application, firmware and pairing. The module recognizes only application builds 554 and 579 with the expected vendor signing certificate; other builds fail the compatibility check.
+
+The study companion disables every WeChat send path, including explicit voice requests, draft submission and the final MCP/HTTPS tool allowlist. There is no runtime switch to enable sending. Queries, contact selection, paging and local drafts remain available. New OAuth authorization requests read-only scope; existing broader grants remain usable for reads, without enabling write tools. The UI and denied requests explicitly explain this restriction.
 
 The public copy has no personal gateway, account, device identifier, signing key, captured conversation, vendor APK, or decompiled vendor implementation. Default endpoints use reserved `.invalid` domains. Default peer certificate fingerprints are zero placeholders, so local cross-app calls fail until configured. Source compilation does not establish an authorized account or a working glasses connection.
+
+See [network checks and recovery](../docs/NETWORK.md) for the mobile network monitor, its HTTPS probes and manual FlClash controls.
 
 ## Build
 
@@ -17,7 +21,7 @@ The build compiles Java, creates DEX files, packages and verifies aligned **unsi
 Outputs:
 
 - `build/nx1-module-0.3.4-public-unsigned.apk`
-- `build/nx1-companion-0.5.1-public-unsigned.apk`
+- `build/nx1-companion-0.5.3-public-unsigned.apk`
 - `build/build-verification.json`
 
 The module minimum Android API is 33; the companion minimum is 30. Both target API 34 and compile against API 35. Windows compilation has been verified; the same Python entry point has platform-neutral tool paths, but Linux/macOS cross-compilation was not separately validated for this public snapshot.
@@ -42,7 +46,7 @@ python build.py --config config.local.json --output build
 apksigner sign --ks /private/keys/nx1-local.p12 --ks-key-alias nx1-local \
   --out build/module-signed.apk build/nx1-module-0.3.4-public-unsigned.apk
 apksigner sign --ks /private/keys/nx1-local.p12 --ks-key-alias nx1-local \
-  --out build/companion-signed.apk build/nx1-companion-0.5.1-public-unsigned.apk
+  --out build/companion-signed.apk build/nx1-companion-0.5.3-public-unsigned.apk
 apksigner verify --verbose --print-certs build/module-signed.apk
 apksigner verify --verbose --print-certs build/companion-signed.apk
 ```
@@ -74,7 +78,7 @@ Core JVM regressions compile the actual public module/companion source against s
 python tests/run_core.py --json-jar /path/to/json-20250517.jar
 ```
 
-Set `JAVA_HOME` and `ANDROID_HOME`, or add `--jdk` and `--sdk`. The test-only JSON JAR must match the checksum in `dependencies.json`; obtain it from the [fixed Maven Central artifact](https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar). The runner verifies its bytes and does not download dependencies. Use `--suite semantic`, `--suite wechat`, or `--suite logger` for a focused run. Semantic/logger tests do not require the Android SDK. Logs and compiled fixtures use temporary directories; only a non-content result JSON is retained under `build/core-tests`.
+Set `JAVA_HOME` and `ANDROID_HOME`, or add `--jdk` and `--sdk`. The test-only JSON JAR must match the checksum in `dependencies.json`; obtain it from the [fixed Maven Central artifact](https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar). The runner verifies its bytes and does not download dependencies. Use `--suite semantic`, `--suite wechat`, `--suite study`, or `--suite logger` for a focused run. The study suite tests actual send rejection at the Provider, conversation, draft, service, MCP and final HTTP boundaries, and read-only/legacy OAuth scope compatibility. Semantic/logger tests do not require the Android SDK. Logs and compiled fixtures use temporary directories; only a non-content result JSON is retained under `build/core-tests`.
 
 The real logger's private filesystem, symlink and full queue tests require a POSIX filesystem. Windows runs its payload tests and explicitly reports the POSIX group skipped. Run `--suite logger` on Linux/macOS to exercise those checks. This snapshot was tested on Windows for all suites and Ubuntu for the POSIX logger. `PUBLIC_CORE_TEST_VERIFICATION.json` contains fresh public-source results, not copied device reports. No test logs into an account, sends a message, wakes a device, queries a model or contains real contact/message data. See [tests/README.md](tests/README.md) for fixture boundaries.
 

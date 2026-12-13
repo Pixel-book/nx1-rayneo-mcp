@@ -62,6 +62,8 @@ public final class WechatVoiceProvider extends ContentProvider {
                 catch(VoiceIntent.ParseException invalid){throw new IllegalArgumentException("invalid_typed_intent");}
                 if(!VoiceIntent.isConversation(parsed)&&!VoiceIntent.WECHAT_SEND.equals(parsed.action))
                     throw new IllegalArgumentException("invalid_conversation_intent");
+                if(WechatWritePolicy.isSendAction(parsed.action))
+                    return bundle(conversationFailure("not_sent",WechatWritePolicy.NOTICE,id).put("sent",false));
                 if(VoiceIntent.WECHAT_SEND.equals(parsed.action) && !WechatSendEvidence.full(raw,parsed)
                         || "wechat_send_draft".equals(parsed.action) && !WechatSendEvidence.draft(raw))
                     return bundle(conversationFailure("not_sent","这句的发送要求没能确认，消息未发出。",id).put("sent",false));
@@ -84,6 +86,7 @@ public final class WechatVoiceProvider extends ContentProvider {
             if(utterance==null||utterance.isEmpty()||utterance.length()>4096||remaining<1000||remaining>30000) {
                 throw new IllegalArgumentException("invalid_arguments");
             }
+            if(!WechatWritePolicy.SEND_ENABLED)return bundle(WechatWritePolicy.denied(id));
             WechatVoice.Command command=null;
             if(typed) {
                 TypedIntent intent;
@@ -229,6 +232,7 @@ public final class WechatVoiceProvider extends ContentProvider {
     /** One durable reservation for the actual submission, separate from the model/display call ID. */
     private JSONObject persistedSend(WechatWire.Read api,String id,String fingerprint,long deadline,
             WechatVoice.Command command,WechatConversationState.Submission submission)throws Exception {
+        if(!WechatWritePolicy.SEND_ENABLED)return WechatWritePolicy.denied(id);
         WechatVoiceStore.Reservation reservation=store.reserve(id,fingerprint,System.currentTimeMillis());
         if(!reservation.created)return reservation.result;
         AtomicBoolean attempted=new AtomicBoolean();JSONObject result;
@@ -261,6 +265,7 @@ public final class WechatVoiceProvider extends ContentProvider {
     }
 
     private JSONObject execute(String id,String utterance,long deadline,WechatVoice.Command command) throws Exception {
+        if(!WechatWritePolicy.SEND_ENABLED)return WechatWritePolicy.denied(id);
         AtomicBoolean attempted=new AtomicBoolean();
         AtomicReference<JSONObject> observed=new AtomicReference<>();
         JSONObject result;

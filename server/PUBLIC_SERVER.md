@@ -6,7 +6,8 @@
 
 - `app/gateway.py`：Flask MCP 网关。每次工具调用仍先通过 ARC 验证会话，固定白名单分发到设备和外部任务服务。默认仅监听回环地址。
 - `capture_service.py`、`live_journal.py`：按需字幕增量保存、修订、时间轴/游标及缺口。自动发现默认关闭，通过 MCP 设置开启。窗口上限三小时；采集成功不代表持续三小时无缺段。
-- `lifelog_journal.py`：保存成功读到的官方全天智记缓存片段。空缓存不会删除已保存内容。时间是手机接收时间，不是音频时间；采集间隙和官方已删历史可能缺失。
+- `capture_preserved.py`：每分钟检查手机已经保存的字幕会话，只导入新建或变更项。账号身份和会话 ID 共同绑定，分批、分页、请求租约和重复读取均做检查；不会新开录音或替换当前捕获。
+- `lifelog_journal.py`：保存成功读到的官方全天智记缓存片段。空缓存不会删除已保存内容。时间是手机接收时间，不是音频时间；手机本地缓存过期、采集暂停和本地缺口分别保留，HTTP 成功不等于原始内容新鲜。
 - `diagnostic_collect.py`、`issue_store.py`、`gateway_issues.py`：低频有界诊断、机器恢复观察、本人补注、附近状态快照。机器恢复不自动把问题标为解决。
 - `workbench_bridge.py`、`todo_relay.py`、`operation_store.py`：外部万事屋任务接口、ID 绑定、请求幂等和待重试队列。学习/项目/生活身份保留。新部署不会自动重放原用户的首次归档操作，也不带任何原绑定数据。
 - `school_schedule.py`、`school_bells.py`：通过万事屋的学校课表查询及可关闭提醒。未登记课表和没有课程分开返回。
@@ -43,7 +44,7 @@ python3 render_units.py
 3. 在配置目录提供 **你自己的** `records-token`（与手机读取器配对）及可选 `phone-school-token.sha256`（手机专用令牌 SHA-256）。令牌格式由网关验证，仓库不附默认密钥。需要万事屋时再加入 `yorozuya-token`、`yorozuya-device`；需要双向任务同步时另配置有相应最小权限的 `yorozuya-rayneo-import-token`。所有凭据 `0600`，只给专用用户读。
 4. 先让手机主动连接你自己的认证隧道，确认 ARC 和设备读取器分别映射到配置的 Ubuntu 回环端口。这里不提供任意 shell 或公网 ADB；不要把这些回环端口改成公网监听。隧道管理属于外部部署，`_wake_tunnel` 只是可选本地恢复提示，不会自行建立隧道。
 5. 运行 `render_units.py`，核对 `generated/`。把 `.service`、`.timer` 安装到 `/etc/systemd/system/`，把 `android-device-mcp.conf` 安装到 `/etc/tmpfiles.d/` 并执行 `systemd-tmpfiles --create`。配置的三种根目录必须与渲染参数一致。
-6. `systemctl daemon-reload` 后启动 `android-device-mcp.service`。按实际需要启用 `android-class-capture.service`、`android-lifelog-collect.timer`、`android-diagnostics-collect.timer`；只有外部任务授权/基线已核对时再启动 `android-todo-relay.service`。配置文件缺失会直接失败，不使用生产回退值。
+6. `systemctl daemon-reload` 后启动 `android-device-mcp.service`。按实际需要启用 `android-class-capture.service`、`android-lifelog-collect.timer`、`android-diagnostics-collect.timer`。手机支持 `/v1/caption-preserved` 后，可启用 `android-caption-preserved.timer` 做历史补回；只有外部任务授权/基线已核对时再启动 `android-todo-relay.service`。配置文件缺失会直接失败，不使用生产回退值。
 7. 在自己的 HTTPS 虚拟主机内采用 `nginx/android-device-locations.conf.example`，把其中 `example.invalid` 换成自己的域名。该文件是 `server {}` 内的 locations 片段，不含证书或完整虚拟主机。固定前缀 `/android-device`；自定义端口时同步修改此片段。使用 `nginx -t` 后再加载。
 8. ARC 的公开基址设为相同的 `https://你的域名/android-device`。MCP 客户端连接其 `/mcp`，走 ARC OAuth 和手机本人批准；OAuth metadata/register/token/authorize 转到 ARC，工具和音频转到网关。代理保留只允许 OAuth JWT 的规则，不能把 ARC 的点对点管理令牌当公网凭据。
 
@@ -51,10 +52,22 @@ python3 render_units.py
 
 ## 数据、暂停与恢复
 
-配置和状态目录应仅服务用户可读。SQLite 使用事务和 WAL；备份运行中的库应使用 SQLite backup API，不能只复制主库文件。更新前保存源码版本、配置和一致 DB 快照；回滚代码时保留数据，先停相关 worker，别拿旧代码强行覆盖新 schema。
+配置和状态目录应仅服务用户可读。SQLite 使用事务，部分库使用 WAL；备份运行中的库应使用 SQLite backup API，不能只复制主库文件。更新前保存源码版本、配置和一致 DB 快照；回滚代码时保留数据，先停相关 worker，别拿旧代码强行覆盖新 schema。
 
 诊断每分钟有界读取，保存稳定事件 ID 与游标；网络中断会保留错误和待回补范围。普通问题和状态快照保留 14 天，补注/保留标记的记录按 store 规则保留。清理至多每小时一次，即使 MCP 设置暂停采集也继续清理；如果整个 timer 停止，定期清理也暂停。MCP `nx1_diagnostics_settings` 可查询/暂停/恢复读取，用户问题状态保持独立。
 
+手机网络守护的固定 `link_*` 故障码归入 `nx1-network`，只记录时间、固定阶段和次数。`link_path_recovered` 关联 30 分钟内最近的同组故障，更新机器恢复观察，不自动把用户问题标成已解决；没有对应故障时只保留有限的恢复元数据。原厂蓝牙、字幕和全天智记日志的归档规则保持独立。
+
 全天智记 journal 保存已观察到的原文，不会因为手机清缓存而删除。字幕和全天智记文件应按自己的保留策略管理，不提交 Git。服务内部可返回明确标记为 stale 的缓存，但公网 MCP 仍先验手机/ARC 会话；整机离线时可能直接返回设备离线，不能宣称 ChatGPT 一定能离线读历史。
+
+全天智记顶层 `stale` 合并服务器读取失败和手机本地 `local_stale`。`coverage.local_collection_paused`、`last_local_success_ms`、`local_error` 表明手机本地采集状态；`coverage.local_gaps` 与 `local_gaps_omitted` 保留手机缺口，原 `coverage.gaps` 仍表示服务器采集缺口。分页时手机状态可以变化，服务端保守合并 stale/暂停标志并去重缺口，避免最后一页恢复健康掩盖前面的缺失。`complete_day` 和 `retention_verified` 始终为 false。
+
+字幕历史通过原 `rayneo_class_capture_status` 的 `preserved_history` 查询最近 20 条元数据，再用其中 `capture_id` 调用原 `rayneo_class_capture_read`。结果明确 `historical=true`、`active=false`、`original_activity=ended_or_unknown`。导入状态为 `preserved`，不表示本人按下停止，也不表示现场仍在录音。当前可用会话范围为空时会如实返回空集。
+
+手动/实时捕获保留 14 天且最多 12 个；手机补回的历史使用独立 14 天/128 个额度，不挤占前者。已过期清理的历史留下小型绑定记录，不因重复同步复活，也不会阻塞后续会话。账号变化或身份不可核验会阻断旧历史正文。历史查询保留最后身份核验时间，不把此前一次成功说成此刻设备在线。
+
+首次从不含历史支持的旧版升级时，等待正在进行的服务器捕获结束，备份状态，再一起更新 `gateway.py`、`capture_service.py`、`capture_preserved.py` 和相应依赖，重新加载网关及字幕 worker 后才开启新 timer。仅替换磁盘文件不会让已运行的 Python worker 自动加载新的保留规则。
+
+暂停历史补回可以执行 `systemctl disable --now android-caption-preserved.timer`，再停止同名 `.service`；已保存数据和原实时捕获不删除。恢复时启用 timer 即可。不要直接退回旧版 `capture_service.py` 后继续运行：旧版把全部捕获合算到 12 个额度，可能误清理原手动捕获；代码级回滚仍需保留分组保护。回滚代码不等于用旧 DB 覆盖后续新增数据。
 
 正文、联系人、令牌、课表、设备身份和原日志均不得放到公开 Issue。公开错误报告可以包含版本、固定错误码、脱敏阶段耗时和复现步骤。新增自有语音诊断正文只在用户明确开启的失败记录路径中处理；原厂日志仅抽取白名单元数据。

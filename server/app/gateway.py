@@ -19,7 +19,7 @@ import time
 from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
-from flask import Flask, Response, after_this_request, jsonify, request, stream_with_context
+from flask import Flask, Response, after_this_request, has_request_context, jsonify, request, stream_with_context
 import workbench_bridge
 
 
@@ -45,6 +45,8 @@ _last_recovery = -60.0
 
 def _wake_tunnel():
     global _last_recovery
+    if not hasattr(socket, 'AF_UNIX'):
+        return
     with _recovery_lock:
         now = time.monotonic()
         if now - _last_recovery < 60:
@@ -126,6 +128,11 @@ def private_fetch(port, path, key_path, *, body=None, headers=None, timeout=5.0,
         status, metadata, raw = fetch(port, 'GET' if data is None else 'POST', path, headers=hdr, body=data, timeout=timeout, **extra)
     except DeviceError as exc:
         if records_get and str(exc) == 'device_offline_or_timeout':
+            # Collectors may be the only active clients during a classroom handoff.
+            # Only request the existing local health check. Never replay a tool.
+            if (not has_request_context() and path.partition('?')[0] in
+                    {'/v1/diagnostics', '/v1/live-captions', '/v1/caption-preserved', '/v1/lifelog'}):
+                _wake_tunnel()
             # The same internal code is part of the durable write/reconciliation protocol.
             raise DeviceError(str(exc), exc.status, records_read_error='records_service_unreachable_or_timeout') from exc
         raise
@@ -135,6 +142,8 @@ def private_fetch(port, path, key_path, *, body=None, headers=None, timeout=5.0,
         except (ValueError, AttributeError):
             reason = None
         if isinstance(reason, str) and re.fullmatch(r'rayneo_[a-z_]+', reason):
+            raise DeviceError(reason, status)
+        if port == RECORDS_PORT and path.split('?', 1)[0] in ('/v1/lifelog', '/v1/caption-preserved') and isinstance(reason, str) and re.fullmatch(r'(?:lifelog|caption)_[a-z_]{1,60}', reason):
             raise DeviceError(reason, status)
         if path == '/v1/school-notice' and reason in ('school_notice_invalid', 'school_notice_expired',
                                                       'school_notice_permission_required', 'school_notice_unconfirmed'):

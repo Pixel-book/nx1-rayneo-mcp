@@ -438,8 +438,36 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     self.respond(400, {'error': 'diagnostics_invalid_query'})
                 return
+            if route.path in ('/v1/caption-preserved', '/v1/caption-preserver'):
+                from offline_captions import CaptionError, read_preserved_captions, caption_preserver_status
+                try:
+                    query = parse_qs(route.query, keep_blank_values=True, strict_parsing=True, max_num_fields=8)
+                    allowed = {'view','session_id','offset','limit','snapshot_id','from_ms','to_ms'}
+                    if query.keys() - allowed or any(len(v) != 1 for v in query.values()):
+                        raise ValueError('caption_archive_invalid_query')
+                    options = {k:(int(v[0]) if k in ('offset','limit','from_ms','to_ms') else v[0]) for k,v in query.items()}
+                    if route.path == '/v1/caption-preserver':
+                        if options: raise ValueError('caption_archive_invalid_query')
+                        self.respond(200, caption_preserver_status())
+                    else:
+                        self.respond(200, read_preserved_captions(**options))
+                except CaptionError as exc:
+                    self.respond(exc.status, {'error':str(exc)})
+                except ValueError:
+                    self.respond(400, {'error':'caption_archive_invalid_query'})
+                except Exception:
+                    self.respond(503, {'error':'caption_archive_unavailable'})
+                return
+            if route.path == '/v1/lifelog-preserver':
+                from offline_lifelog import preserver_status
+                if route.query:
+                    self.respond(400, {'error': 'lifelog_invalid_query'})
+                else:
+                    self.respond(200, preserver_status())
+                return
             if route.path == '/v1/lifelog':
-                from rayneo_lifelog import LifelogUnavailable, read_lifelog
+                from offline_lifelog_store import LifelogError as LifelogUnavailable
+                from offline_lifelog import read_preserved_lifelog as read_lifelog
                 try:
                     query = parse_qs(route.query, keep_blank_values=True, strict_parsing=True, max_num_fields=5)
                     if query.keys() - {'date', 'after_updated_ms', 'offset', 'limit', 'snapshot_id'} or any(len(v) != 1 for v in query.values()):
@@ -638,4 +666,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == '__main__':
+    from offline_readers import start_offline_readers
+    start_offline_readers()
     ThreadingHTTPServer(('127.0.0.1', RECORDS_PORT), Handler).serve_forever()

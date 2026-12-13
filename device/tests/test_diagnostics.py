@@ -14,13 +14,13 @@ def voice(at=NOW-1000,text='合成错误问句'):
 
 class Tests(unittest.TestCase):
  def setUp(self):
-  self.tmp=tempfile.TemporaryDirectory(dir=root);self.folder=Path(self.tmp.name).resolve();self.logs=self.folder/'logs';self.voices=self.folder/'voice';self.logs.mkdir();self.voices.mkdir();self.day=self.logs/'2026-12-12';self.day.mkdir();self.file=self.day/'2026-12-12-23.log'
+  self.tmp=tempfile.TemporaryDirectory(dir=root);self.folder=Path(self.tmp.name).resolve();self.logs=self.folder/'logs';self.voices=self.folder/'voice';self.network=self.folder/'network';self.logs.mkdir();self.voices.mkdir();self.network.mkdir();self.day=self.logs/'2026-12-12';self.day.mkdir();self.file=self.day/'2026-12-12-23.log'
   self.flags=[patch.object(d.os,name,getattr(os,name,0),create=True) for name in ('O_NOFOLLOW','O_NONBLOCK')]
   for p in self.flags:p.start()
  def tearDown(self):
   for p in self.flags:p.stop()
   self.tmp.cleanup()
- def read(self,**kw):return d.read_diagnostics(key=KEY,root=self.logs,voice_root=self.voices,now_ms=NOW,include_state=False,**kw)
+ def read(self,**kw):return d.read_diagnostics(key=KEY,root=self.logs,voice_root=self.voices,network_root=self.network,now_ms=NOW,include_state=False,**kw)
  def test_codes_no_private_payload(self):
   event=d.parse_event(line(1,'RNLocation.LifeLogConversationStore event=conversation_cleanup outcome=committed count=6'),'x',1)
   self.assertEqual(event['count'],6);self.assertEqual(event['source'],'lifelog');self.assertEqual(len(event['event_id']),64)

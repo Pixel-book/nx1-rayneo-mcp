@@ -286,7 +286,7 @@ final class WechatInbox {
             JSONObject saved;
             try {saved=grant();WechatReadDiagnostics.stage("grant",grantStarted,null);}
             catch(Exception error){WechatReadDiagnostics.stage("grant",grantStarted,error);throw error;}
-            if (!WechatWire.VOICE_SCOPE.equals(saved.optString("s"))) throw new IOException("voice_scope_required");
+            if (!WechatWire.acceptsVoiceScope(saved.optString("s"))) throw new IOException("voice_scope_required");
             boolean refreshed = saved.getLong("e") < System.currentTimeMillis() + 60000;
             if (refreshed) {
                 long started=WechatReadDiagnostics.now();

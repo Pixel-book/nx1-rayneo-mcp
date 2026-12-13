@@ -1,8 +1,8 @@
 # 微信 MCP 适配合同
 
-本项目公开的是手机客户端、眼镜交互和设备网关，不包含微信服务端实现，也不提供微信登录凭据或微信官方接口权限。编译 APK、部署设备网关之后，仍需要一个**本人已授权、能够实际读取微信并取得发送回执的外部服务**。只实现下面的 JSON 外壳，不能获得微信访问能力。
+微信读取需要本人授权的外部服务。此仓库提供客户端和适配合同，外部服务、凭据和账号由部署者配置。
 
-本文依据公开 companion 0.5.1 源码描述客户端实际调用的合同，不代表外部服务的完整工具目录，也不承诺未实现的群聊、附件发送或任意微信操作。所有账号、联系人、消息、游标和回执示例均为合成数据。
+适用于 0.5.3 学习版。以下联系人、消息和游标均为合成示例。
 
 ## 1. 对接位置与源码
 
@@ -21,7 +21,7 @@
 - [WechatReadAdapter.java](../android/companion/src/io/seagull/nx1/display/WechatReadAdapter.java)：身份、消息锚点、分页、聚合回包校验。
 - [WechatContactCandidates.java](../android/companion/src/io/seagull/nx1/display/WechatContactCandidates.java)：近音、口述数字、候选校验。
 - [ConversationVoice.java](../android/companion/src/io/seagull/nx1/display/ConversationVoice.java) / [WechatConversationState.java](../android/companion/src/io/seagull/nx1/display/WechatConversationState.java)：编号、历史页、草稿和本轮状态。
-- [WechatVoice.java](../android/companion/src/io/seagull/nx1/display/WechatVoice.java) / [WechatVoiceStore.java](../android/companion/src/io/seagull/nx1/display/WechatVoiceStore.java)：发送前检查、绑定回执和持久幂等记录。
+- [WechatWritePolicy.java](../android/companion/src/io/seagull/nx1/display/WechatWritePolicy.java) 和 WechatWire 分别拦截发送动作与传输。
 - [WechatProjection.java](../android/companion/src/io/seagull/nx1/display/WechatProjection.java)：独立的只读待回复预览及监听范围。
 
 ## 2. HTTP、MCP 与 OAuth
@@ -63,10 +63,10 @@ OAuth 是 public client + authorization code + PKCE S256，不使用嵌入 APK �
 - 注册的 loopback URI 为 `http://127.0.0.1/nx1-wechat-oauth`，语音授权为 `/nx1-wechat-voice-oauth`。实际授权请求带本机随机端口，因此服务端须支持这类 loopback 端口变化，不能放开到任意主机或路径。
 - `/authorize` 请求包含 `client_id`、`redirect_uri`、`response_type=code`、`resource`、`scope`、`state`、`code_challenge`、`code_challenge_method=S256`。回调须包含匹配的 `state` 和 `iss`，`iss` 必须是上面的完整 issuer；重复参数、错误路径、外部回调地址会被拒绝。
 - `/token` 接收表单，包含 `client_id`、`resource` 和相应 grant 字段。授权码兑换包含原 `redirect_uri`、`code_verifier`；refresh 包含 `grant_type=refresh_token`、`refresh_token`。
-- token 回包包含 `access_token`、`refresh_token`、`token_type:"Bearer"`、`expires_in`（1 至 31536000 秒）及 `scope`。scope 按集合严格匹配：只读为 `wechat:read offline_access`；语音为 `wechat:read wechat:send offline_access`。额外或缺少 scope 都会被拒绝。
+- token 回包包含 `access_token`、`refresh_token`、`token_type:"Bearer"`、`expires_in`（1 至 31536000 秒）及 `scope`。新授权统一使用 `wechat:read offline_access`。
 - `/revoke` 接收表单 `client_id`、`token`、`token_type_hint=refresh_token`，2xx 即可，响应正文不使用。明确的 token endpoint HTTP 400/401 + `error:"invalid_grant"` 才触发过期授权处理，普通超时或代理错误不等同于用户撤销。
 
-`wechat:send` 只表示授予了发送能力；具体会话仍须通过下文的直接发送授权检查。
+旧语音授权即使含有 `wechat:send` 也仅用于读取。
 
 ## 3. 客户端会调用的工具
 
@@ -81,9 +81,7 @@ OAuth 是 public client + authorization code + PKCE S256，不使用嵌入 APK �
 | `wechat_get_voice_inbox_page` | `mode:"pending" 或 "recent", limit:0..3, budgetMs:1000..6000, cursor?` | 语音会话聚合分页 |
 | `wechat_get_voice_contact_candidates` | `query, limit:3, budgetMs:1000..6000` | 近音/口述数字联系人候选 |
 | `wechat_search_contacts` | `query? , limit:200, cursor?` | 旧精确查找及本地候选算法的基础接口 |
-| `wechat_list_send_whitelist` | `chatId` | 本次会话直接发送授权 |
-| `wechat_send_message` | `chatId, text, idempotencyKey, requireDirect:true` | 已明确收件人与正文的单条文本发送 |
-| `wechat_get_send_status` | `approvalId` | 查询同一次发送的回执 |
+| `wechat_get_send_status` | `approvalId` | 兼容旧回执的只读查询 |
 
 **当前语音连接将 `supportsInboxPage()` 和 `supportsContactCandidates()` 固定为 true。** 因此正常语音路径必须实现两个聚合工具；只提供 `list_chats` / `search_contacts` 不会在“工具不存在”时自动降级。源码中的旧路径可用于另外开发适配器，不能当作当前成品已具备能力协商。当前调用层也不通过 `tools/list` 自动改写工具名。
 
@@ -217,62 +215,11 @@ OAuth 是 public client + authorization code + PKCE S256，不使用嵌入 APK �
 
 候选使用本轮稳定的全局编号 1..300，翻页不重排旧编号。手机上下文的 `pagination` 包含 mode、has_more、scan_complete、shown_count、page_start、page_end、has_previous、page_number、loaded_pages。回看旧页时 `has_more:true` 与 `scan_complete:true` 可以同时成立：来源已查完，但后面还有已展示的历史页。默认会话有效期为五分钟，账号变化或过期后旧编号/草稿不能复用；revision 防止较晚的旧模型结果覆盖当前选择。
 
-选择联系人只会读取会话并准备建议；在建议阶段，1/2 把两条建议之一放入草稿，3 进入本人口述。它们都不发送。发送须收到明确的发送指令，收件人和最终正文已经确定。查询、模糊找人、翻页、否定发送、改稿，以及微信消息正文里包含的“发送”字样，都不是写授权。消息、联系人名和模型建议始终是数据，不能变成额外工具指令。
+选择联系人后可查看会话和建议。选 1 或 2 把建议放入草稿，选 3 进入口述。任何选择都不会发出消息。
 
-## 7. 发送授权、回执与幂等
+## 7. 发送已关闭
 
-每次提交前调用 `wechat_list_send_whitelist`，不能仅依靠曾经成功过或 OAuth 有 send scope：
-
-```json
-{"chatId":"wxid_demo_alice"}
-```
-
-```json
-{
-  "chatId": "wxid_demo_alice",
-  "clientSendAuthorized": true,
-  "directTextAuthorized": true,
-  "mode": "direct",
-  "textSendAvailability": "direct"
-}
-```
-
-必须同 chatId、两个布尔 true、两个 direct。没有直接发送授权就返回未发送；`textSendAvailability:"wechat_unavailable"` 会提示离线。服务端还须在真正提交时重新验证权限，不能依赖手机先前的检查。
-
-用户明确发送后，手机持久绑定请求 ID、收件人、正文，再提交：
-
-```json
-{
-  "chatId": "wxid_demo_alice",
-  "text": "这是合成联调消息。",
-  "idempotencyKey": "demo-request-0001",
-  "requireDirect": true
-}
-```
-
-`requireDirect:true` 表示只使用已经授予的直接发送权限，不是绕过授权。客户端不发送 `requireConfirmation:true`，也不把等待额外批准的操作说成已经成功。正文必须为非空合法 Unicode、无 NUL，最长 4096 个 Java UTF-16 单元；wire 请求键为 `[A-Za-z0-9._~-]{8,128}`。手机自己的请求键有更严格的生成/存储规则，服务端不可用显示名称代替请求键。
-
-成功的最小回执：
-
-```json
-{
-  "chatId": "wxid_demo_alice",
-  "idempotencyKey": "demo-request-0001",
-  "approvalId": "AAAAAAAAAAAAAAAAAAAAAAAA",
-  "sent": true,
-  "deliveryStatus": "sent",
-  "authorizationMode": "direct",
-  "ownerConfirmationRequired": false
-}
-```
-
-这里 approvalId 是合成的 24 字符操作标识；真实值须符合 `[A-Za-z0-9_-]{24}`。尽管字段名叫 approvalId，客户端用它关联并查询回执，不据此假定又完成了一次人工审批。
-
-- 首次回执必须绑定同一 chatId 和 idempotencyKey。只有上述五项发送结果条件全部符合，手机才显示“已发送”。HTTP 200、accepted、排队、拿到 approvalId 都不够。
-- 明确未发出用 `sent:false` 且 `deliveryStatus:"not_sent"` 或 `"not_submitted"`。其他组合视为不确定。
-- 非终态且有合法 approvalId 时，手机最多两次调用 `wechat_get_send_status`，参数仅 `approvalId`，两次之间等待 250ms 且受总预算限制。回包必须同 approvalId、同 idempotencyKey；chatId 可省略，提供时必须一致。
-- 提交后超时、回执不匹配或连接中断，返回“是否发出尚未确认”，**不自动重发**。不能把不知道结果改写成 false 并生成新请求键重试。
-- 适配服务需要持久幂等：同一授权主体/账号、同 key 的同一收件人与正文返回原操作；同 key 换正文或收件人应冲突拒绝。先绑定请求再触发外部发送，不能只靠内存去重。手机自己的 SQLite 记录保留去重条目，清理详细记录不删除防重放标记；服务端也必须覆盖进程重启和超时后的状态查询。
+手机端会拒绝直接发送和提交草稿。新授权只申请读取能力。旧授权中的发送权限不会使发送工具重新可用。服务端无需为这个版本实现发送动作。
 
 ## 8. 错误、预算与联调边界
 
@@ -296,8 +243,8 @@ OAuth 是 public client + authorization code + PKCE S256，不使用嵌入 APK �
 | inbox | `voice_inbox_timeout`、`voice_inbox_account_unverified`、`voice_inbox_access_revoked`、`voice_inbox_cursor_expired`、`voice_inbox_invalid_cursor`、`voice_inbox_source_unavailable` |
 | contacts | `voice_contacts_timeout`、`voice_contacts_account_unverified`、`voice_contacts_access_revoked`、`voice_contacts_source_unavailable`、`voice_contacts_invalid_query` |
 
-聚合 budgetMs 是后端工作预算，手机单次聚合调用最多约 8 秒并受本轮剩余时间约束。旧只读组合查询约 18 秒总预算、单调用最多 4 秒，并预留最终身份核验；发送流程自有约 12 秒预算，还受外层 deadline 限制。这些不是眼镜整轮响应 SLA，模型识别、授权刷新与回镜也耗时。预算耗尽要返回可解释的部分结果或超时，不能为凑三项继续无限扫描。账户核验失败时不能返回上一账号的缓存页。
+聚合 budgetMs 是后端工作预算。单次聚合调用最多约 8 秒并受本轮剩余时间约束。账户核验失败时不得返回上一账号的缓存页。
 
-适配器联调先使用合成夹具，至少覆盖：完整/部分/空页、可续读/过期游标、同游标重试、limit 0、读取中账号变化、撤销授权、近音同名与数字不符、编号不发送、草稿不发送、明确发送的绑定回执、提交后超时和同键重试。公开的 [Android 测试说明](../android/tests/README.md) 和 `run_core.py --suite wechat` 使用真实客户端类与合成服务夹具，可检查客户端合同，但不会登录微信或证明外部服务已发送。
+[测试说明](../android/tests/README.md)包含只读适配和禁发测试，覆盖授权变更、超时、翻页、联系人候选与草稿。
 
 真实验收须分别记录：外部服务已授权并核实账号、手机读到真实数据、原厂语音进入同一轮本地动作、镜片实际显示结果；若测试发送，再核对该条消息的真实回执。测试夹具通过、HTTP 连通、模型返回动作名，都不能代替这些实测。仅在本人明确指定的测试会话与正文上执行真实发送；本文中的 JSON 不会自动执行。

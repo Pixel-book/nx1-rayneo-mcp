@@ -1,0 +1,12 @@
+[Unit]
+Description=Once-per-minute caption history recovery
+
+[Timer]
+OnBootSec=130s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+RandomizedDelaySec=5s
+Unit=android-caption-preserved.service
+
+[Install]
+WantedBy=timers.target

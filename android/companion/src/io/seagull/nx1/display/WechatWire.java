@@ -14,14 +14,15 @@ final class WechatWire {
     static final String ORIGIN = io.seagull.nx1.config.PublicConfig.WECHAT_ORIGIN;
     static final String RESOURCE = ORIGIN + "/wechat/mcp", ISSUER = ORIGIN + "/oauth/wechat";
     static final String SCOPE = "wechat:read offline_access", PATH = "/nx1-wechat-oauth";
-    static final String VOICE_SCOPE = "wechat:read wechat:send offline_access", VOICE_PATH = "/nx1-wechat-voice-oauth";
+    static final String VOICE_SCOPE = SCOPE, VOICE_PATH = "/nx1-wechat-voice-oauth";
+    private static final String LEGACY_VOICE_SCOPE = "wechat:read wechat:send offline_access";
     static final String REGISTERED = "http://127.0.0.1" + PATH;
     static final String PROTOCOL = "2025-06-18";
-    static final Set<String> READ = new HashSet<>(Arrays.asList("wechat_get_connection_status",
-            "wechat_get_listening_rules", "wechat_list_chats", "wechat_get_messages"));
-    static final Set<String> VOICE = new HashSet<>(Arrays.asList("wechat_get_connection_status",
-            "wechat_list_chats", "wechat_get_messages", "wechat_get_voice_inbox_page", "wechat_get_voice_contact_candidates", "wechat_search_contacts", "wechat_list_send_whitelist",
-            "wechat_send_message", "wechat_get_send_status"));
+    static final Set<String> READ = Collections.unmodifiableSet(new HashSet<>(Arrays.asList("wechat_get_connection_status",
+            "wechat_get_listening_rules", "wechat_list_chats", "wechat_get_messages")));
+    static final Set<String> VOICE = Collections.unmodifiableSet(new HashSet<>(Arrays.asList("wechat_get_connection_status",
+            "wechat_list_chats", "wechat_get_messages", "wechat_get_voice_inbox_page", "wechat_get_voice_contact_candidates", "wechat_search_contacts",
+            "wechat_get_send_status")));
     static final class Problem extends IOException {
         final int status;
         final boolean tokenEndpoint, invalidGrant;
@@ -48,6 +49,8 @@ final class WechatWire {
     private static JSONObject post(String url,String media,String payload,String bearer,String version,long deadline) throws Exception {
         if (!url.equals(RESOURCE) && !url.equals(ISSUER + "/register") && !url.equals(ISSUER + "/token")
                 && !url.equals(ISSUER + "/revoke")) throw new IOException("destination");
+        // Enforce at the final network boundary too, including callers bypassing Mcp.tool().
+        if (url.equals(RESOURCE)) requireReadOnlyRpc(payload);
         int connectWait = budget(deadline,6000);
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         try {
@@ -93,6 +96,23 @@ final class WechatWire {
                 return new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
             }
         } finally { conn.disconnect(); }
+    }
+    static void requireReadOnlyRpc(String payload) throws Exception {
+        if (payload == null || payload.length() > 1024 * 1024) throw new IOException("invalid_rpc");
+        org.json.JSONTokener reader = new org.json.JSONTokener(payload);
+        Object parsed = reader.nextValue();
+        if (!(parsed instanceof JSONObject) || reader.nextClean() != 0) throw new IOException("invalid_rpc");
+        JSONObject rpc = (JSONObject)parsed;
+        if (!"2.0".equals(rpc.opt("jsonrpc"))) throw new IOException("invalid_rpc");
+        String method = rpc.optString("method", "");
+        if ("initialize".equals(method) || "notifications/initialized".equals(method)) return;
+        JSONObject params = rpc.optJSONObject("params");
+        if (!"tools/call".equals(method) || params == null || !(params.opt("name") instanceof String)
+                || !(READ.contains(params.getString("name")) || VOICE.contains(params.getString("name"))))
+            throw new IOException("tool_not_allowed");
+    }
+    static boolean acceptsVoiceScope(String scope) {
+        return VOICE_SCOPE.equals(scope) || LEGACY_VOICE_SCOPE.equals(scope);
     }
     // A proxy error, invalid_client or timeout must not erase a locally saved refresh grant.
     private static boolean invalidGrant(HttpURLConnection conn,long deadline) {
@@ -142,7 +162,7 @@ final class WechatWire {
         return register(post, false);
     }
     static String register(Post post, boolean voice) throws Exception {
-        JSONObject body = obj("client_name", voice ? "蓝狐 NX1 · 眼镜语音微信" : "蓝狐 NX1 · 微信待回复（只读）",
+        JSONObject body = obj("client_name", voice ? "蓝狐 NX1 · 眼镜语音微信（只读）" : "蓝狐 NX1 · 微信待回复（只读）",
                 "redirect_uris", new JSONArray().put("http://127.0.0.1" + (voice ? VOICE_PATH : PATH)), "token_endpoint_auth_method", "none",
                 "grant_types", new JSONArray().put("authorization_code").put("refresh_token"),
                 "response_types", new JSONArray().put("code"));
@@ -187,6 +207,8 @@ final class WechatWire {
         JSONObject r = post.call(ISSUER + "/token", "application/x-www-form-urlencoded", form(params.toArray(new String[0])), null, null);
         Set<String> scopes = new HashSet<>(Arrays.asList(r.getString("scope").trim().split("\\s+")));
         String expected = voice ? VOICE_SCOPE : SCOPE;
+        // Existing grants may include send, but no write tool is available in this build.
+        if (voice && scopes.equals(new HashSet<>(Arrays.asList(LEGACY_VOICE_SCOPE.split(" "))))) expected = LEGACY_VOICE_SCOPE;
         if (!scopes.equals(new HashSet<>(Arrays.asList(expected.split(" "))))
                 || !"Bearer".equalsIgnoreCase(r.getString("token_type")) || !headerToken(r.getString("access_token"))
                 || !headerToken(r.getString("refresh_token"))) throw new IOException("scope or token");
@@ -236,6 +258,7 @@ final class WechatWire {
         private JSONObject rpc(String method, JSONObject args, boolean notify) throws Exception {
             JSONObject body = obj("jsonrpc","2.0","method",method,"params",args);
             if (!notify) body.put("id",++seq);
+            requireReadOnlyRpc(body.toString());
             JSONObject r = post.call(RESOURCE,"application/json",body.toString(),token,version);
             if (notify) return r;
             if (!"2.0".equals(r.getString("jsonrpc")) || r.getInt("id") != seq || r.has("error")) throw new IOException("rpc");
@@ -243,8 +266,6 @@ final class WechatWire {
         }
         public JSONObject tool(String name, JSONObject args) throws Exception {
             if (!(voice ? VOICE : READ).contains(name)) throw new IOException("tool_not_allowed");
-            if ("wechat_send_message".equals(name) && (!Boolean.TRUE.equals(args.opt("requireDirect"))
-                    || Boolean.TRUE.equals(args.opt("requireConfirmation")))) throw new IOException("direct_send_required");
             JSONObject r = rpc("tools/call", obj("name",name,"arguments",args),false);
             if (r.optBoolean("isError")) {
                 JSONObject error=r.optJSONObject("structuredContent");

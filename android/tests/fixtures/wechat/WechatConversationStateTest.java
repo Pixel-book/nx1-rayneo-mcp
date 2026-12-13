@@ -61,18 +61,16 @@ public final class WechatConversationStateTest {
         check(state.appendDraft(" 我在门口等你。"), "append same draft");
         same("改到三点吧。 我在门口等你。", state.view().draft, "append preserves text");
         same(context.chatId, state.view().selected.peer, "editing keeps recipient");
-        WechatConversationState.Submission send = state.submitExplicit();
-        check(send != null, "explicit send produces one snapshot");
-        same("改到三点吧。 我在门口等你。", send.text, "snapshot binds final body");
-        same("account-a", send.account, "snapshot binds account");
-        same("demo-zhou", send.chatId, "snapshot binds recipient");
-        check(send.requestId.matches("vx-[0-9a-f]{64}"), "store-compatible request key");
-        same(send.requestId, state.view().submission.requestId, "request key stable on reads");
-        same(null, state.submitExplicit(), "second submit blocked");
-        check(!state.replaceDraft("changed") && !state.appendDraft("changed") && !state.choose(3), "submitted draft frozen");
+        long revision = state.view().revision;
+        same(null, state.submitExplicit(), "study build rejects even explicit submission");
+        same(null, state.submitExplicit(), "repeat submission also rejected");
+        same(revision, state.view().revision, "rejection preserves local state revision");
+        same("改到三点吧。 我在门口等你。", state.view().draft, "rejection keeps draft body");
+        same("demo-zhou", state.view().selected.peer, "rejection keeps recipient");
+        check(state.replaceDraft("changed") && state.appendDraft("changed"), "local draft stays editable");
         state.cancel();
-        same(WechatConversationState.Stage.SUBMITTED, state.view().stage, "cancel cannot pretend message recalled");
-        pass("suggestions -> choose -> dictate -> replace -> append -> explicit one-shot submit");
+        same(WechatConversationState.Stage.CANCELLED, state.view().stage, "local draft cancellation works");
+        pass("suggestions -> choose -> dictate -> replace -> append -> submission disabled");
     }
 
     private static void isolationAndStaleModels() {
@@ -119,39 +117,24 @@ public final class WechatConversationStateTest {
         same("完整的正文。\n标点也保留。", state.view().draft, "recipient correction keeps original body");
         same(WechatConversationState.Stage.DRAFT, state.view().stage, "selection only produces draft");
         same(null, state.view().submission, "recipient choice never sends");
-        check(state.submitExplicit() != null, "later explicit send can submit corrected recipient");
+        same(null, state.submitExplicit(), "corrected recipient still cannot submit in study build");
         check(state.pendingSend("account-a", "new name", "新正文"), "new recipient request starts new draft");
         check(!state.setContactCandidates("account-a", rev, contacts), "stale search cannot populate new draft");
         same(0, state.view().candidates.size(), "stale candidates not leaked");
-        pass("ASR recipient correction retains body and requires a separate send");
+        pass("ASR recipient correction retains body with sending disabled");
     }
 
     private static void receiptsNeverResubmit() {
         for (Boolean receipt : new Boolean[]{Boolean.TRUE, Boolean.FALSE, null}) {
             WechatConversationState state = prepared(new Clock());
             state.replaceDraft("测试内容");
-            WechatConversationState.Submission send = state.submitExplicit();
-            check(!state.recordReceipt("vx-wrong", true), "wrong receipt ID rejected");
-            check(state.recordReceipt(send.requestId, receipt), "bound receipt accepted");
-            WechatConversationState.Stage expected = receipt == null ? WechatConversationState.Stage.UNCONFIRMED
-                    : receipt ? WechatConversationState.Stage.SENT : WechatConversationState.Stage.NOT_SENT;
-            same(expected, state.view().stage, "receipt state");
-            same(null, state.submitExplicit(), "no receipt enables resend");
-            check(!state.replaceDraft("retry"), "receipt cannot reopen frozen draft");
-            check(state.recordReceipt(send.requestId, null), "duplicate receipt harmless");
-            same(expected, state.view().stage, "uncertain callback cannot downgrade terminal receipt");
-            if (receipt == null) {
-                check(state.recordReceipt(send.requestId, true), "later definite receipt resolves uncertainty");
-                same(WechatConversationState.Stage.SENT, state.view().stage, "uncertain becomes sent");
-                same(null, state.submitExplicit(), "resolved result cannot resend");
-            }
-            check(state.selectConversation(1), "new deliberate draft permitted");
-            state.replaceDraft("测试内容");
-            WechatConversationState.Submission fresh = state.submitExplicit();
-            check(!send.requestId.equals(fresh.requestId), "new explicit operation gets new ID even same text");
-            check(!state.recordReceipt(send.requestId, false), "old receipt cannot alter new submission");
+            same(null, state.submitExplicit(), "no submission can be created");
+            check(!state.recordReceipt("vx-unsubmitted-fixture", receipt), "unsolicited receipt rejected");
+            same(WechatConversationState.Stage.DRAFT, state.view().stage, "receipt cannot manufacture sent state");
+            same("测试内容", state.view().draft, "receipt preserves local draft");
+            same(null, state.submitExplicit(), "receipt cannot re-enable send");
         }
-        pass("confirmed, rejected and uncertain receipts never re-arm send");
+        pass("all unsubmitted receipts rejected in read-only study build");
     }
 
     private static void expiryAndCancellation() {
@@ -217,8 +200,8 @@ public final class WechatConversationStateTest {
         }
         start.countDown();
         for (Thread thread : threads) thread.join();
-        same(1, snapshots.get(), "concurrent confirmations produce only one send snapshot");
-        pass("concurrent explicit submit is one-shot");
+        same(0, snapshots.get(), "all concurrent submissions remain disabled");
+        pass("concurrent explicit submissions are all disabled");
     }
 
     public static void main(String[] args) throws Exception {

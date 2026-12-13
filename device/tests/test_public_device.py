@@ -66,19 +66,36 @@ class PublicDeviceTests(unittest.TestCase):
             self.assertEqual(before, (state / 'records-token').read_bytes())
 
     def test_real_loopback_http_authentication_and_read_contract(self):
-        import rayneo_lifelog as life
+        import offline_lifelog as life
+        import offline_captions as captions
         server = self.records.ThreadingHTTPServer(('127.0.0.1', 0), self.records.Handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
         try:
             client = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=3)
             client.request('GET', '/v1/lifelog')
             response = client.getresponse(); self.assertEqual(response.status, 401); response.read()
-            with patch.object(life, 'read_lifelog', return_value={'state':'empty','segments':[], 'coverage':{'complete_day':False}}):
+            with patch.object(life, 'read_preserved_lifelog', return_value={'state':'empty','segments':[], 'coverage':{'complete_day':False}}):
                 client.request('GET', '/v1/lifelog?limit=2', headers={'Authorization':'Bearer ' + self.records.KEY})
                 response = client.getresponse(); self.assertEqual(response.status, 200)
                 self.assertFalse(json.loads(response.read())['coverage']['complete_day'])
                 client.request('GET', '/v1/lifelog?endpoint=http://example.invalid', headers={'Authorization':'Bearer ' + self.records.KEY})
                 response = client.getresponse(); self.assertEqual(response.status, 400); response.read()
+            for path in ('/v1/caption-preserved','/v1/caption-preserver','/v1/lifelog-preserver'):
+                client.request('GET',path)
+                response=client.getresponse();self.assertEqual(response.status,401);response.read()
+            with patch.object(captions,'read_preserved_captions',return_value={
+                    'state':'empty','view':'sessions','total':0,'sessions':[],
+                    'coverage':{'complete':False,'gaps':[]}}) as reader:
+                client.request('GET','/v1/caption-preserved?view=sessions&limit=2',headers={'Authorization':'Bearer '+self.records.KEY})
+                response=client.getresponse();self.assertEqual(response.status,200)
+                self.assertFalse(json.loads(response.read())['coverage']['complete'])
+                reader.assert_called_once_with(view='sessions',limit=2)
+                client.request('GET','/v1/caption-preserved?path=/arbitrary',headers={'Authorization':'Bearer '+self.records.KEY})
+                response=client.getresponse();self.assertEqual(response.status,400);response.read()
+            with patch.object(captions,'read_preserved_captions',side_effect=captions.CaptionError('caption_identity_unverified')):
+                client.request('GET','/v1/caption-preserved',headers={'Authorization':'Bearer '+self.records.KEY})
+                response=client.getresponse();self.assertEqual(response.status,503)
+                self.assertEqual(json.loads(response.read())['error'],'caption_identity_unverified')
             client.close()
         finally:
             server.shutdown(); server.server_close(); thread.join(3)

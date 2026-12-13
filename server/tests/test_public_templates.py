@@ -16,7 +16,7 @@ class PublicTemplates(unittest.TestCase):
     def test_render_is_offline_loopback_and_retains_restricted_service_user(self):
         with tempfile.TemporaryDirectory() as directory:
             files = render_units.render(directory, **self.arguments())
-            self.assertEqual(len(files),8)
+            self.assertEqual(len(files),10)
             gateway = (Path(directory)/'android-device-mcp.service').read_text('utf8')
             self.assertIn('--bind 127.0.0.1:38183',gateway)
             self.assertIn('User=test-app',gateway)
@@ -24,6 +24,10 @@ class PublicTemplates(unittest.TestCase):
             self.assertIn('ProtectSystem=strict',gateway)
             self.assertNotIn('@APP_ROOT@',gateway)
             self.assertFalse((Path(directory)/'server.env').exists())
+            preserved=(Path(directory)/'android-caption-preserved.service').read_text('utf8')
+            self.assertIn('ExecStart=/opt/test-app/venv/bin/python -B capture_preserved.py',preserved)
+            self.assertIn('User=test-app',preserved)
+            self.assertIn('ReadWritePaths=/var/lib/test-app /run/test-app',preserved)
 
     def test_reject_systemd_newline_percent_and_parent_path_injection(self):
         with tempfile.TemporaryDirectory() as directory:

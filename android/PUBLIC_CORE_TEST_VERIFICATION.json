@@ -1,9 +1,9 @@
 {
-  "scope": "Fresh execution of the public-source fixtures. All names, IDs, text and model/transport responses are synthetic.",
+  "scope": "Companion study/read and semantic suites freshly executed against public sources. Prior logger results retained only after exact production source hashes matched; all fixtures synthetic.",
   "windows": {
     "jdk": "javac 17.0.15",
     "json_test_dependency_digest": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796",
-    "checks": 1255,
+    "checks": 1383,
     "platform": "nt",
     "device_operations": 0,
     "network_calls": 0,
@@ -53,28 +53,64 @@
       },
       {
         "suite": "wechat",
-        "checks": 966,
+        "checks": 946,
         "outputs": [
-          "PASS inbox direction and read-state independence\r\nPASS suggestions -> choose -> dictate -> replace -> append -> explicit one-shot submit\r\nPASS account, recipient and model-generation isolation\r\nPASS ASR recipient correction retains body and requires a separate send\r\nPASS confirmed, rejected and uncertain receipts never re-arm send\r\nPASS idle cleanup, cancellation and clock rollback\r\nPASS input bounds and immutable UI snapshots\r\nPASS concurrent explicit submit is one-shot\r\nPASS 124 assertions; synthetic data only; network calls=0",
+          "PASS inbox direction and read-state independence\r\nPASS suggestions -> choose -> dictate -> replace -> append -> submission disabled\r\nPASS account, recipient and model-generation isolation\r\nPASS ASR recipient correction retains body with sending disabled\r\nPASS all unsubmitted receipts rejected in read-only study build\r\nPASS idle cleanup, cancellation and clock rollback\r\nPASS input bounds and immutable UI snapshots\r\nPASS concurrent explicit submissions are all disabled\r\nPASS 104 assertions; synthetic data only; network calls=0",
           "PASS WechatReadAdapter synthetic-only checks=604",
           "PASS contact aggregate checks=94 real_network=0 sends=0",
           "PASS aggregate read checks=103 real_network=0 sends=0",
           "PASS aggregate wire checks=41 actual_network=0 sends=0"
         ],
         "production_source_sha256": {
-          "companion/src/io/seagull/nx1/display/WechatWire.java": "3e2f62bd09f0316cbf962f8659b064dbb708288e8a4874ec32276415393ac793",
+          "companion/src/io/seagull/nx1/display/WechatWire.java": "d87f0c3a2cefc17aa938c40b0c80bf8846cff992d9b1dd12c9a317600dc8d385",
           "companion/src/io/seagull/nx1/display/ReplyInbox.java": "ac5f7f5da7d919d311d85966adcd318889dc2ef21538d33539f17b2ead6f1fdd",
           "companion/src/io/seagull/nx1/display/WechatProjection.java": "639ac4150bb75fc8b6c76f866c4b1a3dfeb52b0ed2581dfe933c2d79f1868cad",
           "companion/src/io/seagull/nx1/display/WechatReadAdapter.java": "bfeb62cc2e6ef0dfd7bb1f0d167dbff566d5941d97c9df0905a3d3c357c4c54e",
           "companion/src/io/seagull/nx1/display/WechatContactCandidates.java": "192e1474b03e319a9f50f1b9f2eb6d145d504a20cc86833706e6b625ccd1626b",
-          "companion/src/io/seagull/nx1/display/WechatConversationState.java": "d893bbc63c57efdab6fdb4a2c63f6fd5997852228b20e5eae639e8fd7e282a0c"
+          "companion/src/io/seagull/nx1/display/WechatConversationState.java": "1b91b1952bf0591ea88488145387d00c0906bc31333c7c6f58605ab696074c3a",
+          "companion/src/io/seagull/nx1/display/WechatWritePolicy.java": "e8a4263d0344f851f2455a48b41c8ee37efada04056be6b0847095518cfafe1a"
         },
         "test_source_sha256": {
           "tests/fixtures/wechat/WechatAggregateTest.java": "0a78bfa442cae130f870f4c00dc80d2c1337e48fbe6f2f1f08d5d144dda51fe4",
           "tests/fixtures/wechat/WechatAggregateWireTest.java": "0b413ec15e4bda5094d4ccf55251675df58a670ffd25cf8d07502854a56462bc",
           "tests/fixtures/wechat/WechatContactAggregateTest.java": "a3b4c099a21c4ec080f89979d42e9d379f502879731389e7cc12f2f00fde7c13",
-          "tests/fixtures/wechat/WechatConversationStateTest.java": "b71b1639c8a0c8022bf863257b872d21dd7aa27afd1dbbdfc9c103550e61a79a",
+          "tests/fixtures/wechat/WechatConversationStateTest.java": "694e7eac9e5f016a6f9b8ad53c44aa46887339f65c2f0ee0dfe8bc2b5a9f0182",
           "tests/fixtures/wechat/WechatReadAdapterTest.java": "c0ede456a47717012452957a7c3435faf42fb4cb928397eae2bcb1204670b952"
+        }
+      },
+      {
+        "suite": "study",
+        "checks": 148,
+        "outputs": [
+          "PASS StudyReadOnly checks=148 real_network_calls=0 real_messages_sent=0"
+        ],
+        "production_source_sha256": {
+          "companion/src/io/seagull/nx1/display/WechatWire.java": "d87f0c3a2cefc17aa938c40b0c80bf8846cff992d9b1dd12c9a317600dc8d385",
+          "companion/src/io/seagull/nx1/display/ReplyInbox.java": "ac5f7f5da7d919d311d85966adcd318889dc2ef21538d33539f17b2ead6f1fdd",
+          "companion/src/io/seagull/nx1/display/WechatProjection.java": "639ac4150bb75fc8b6c76f866c4b1a3dfeb52b0ed2581dfe933c2d79f1868cad",
+          "companion/src/io/seagull/nx1/display/WechatReadAdapter.java": "bfeb62cc2e6ef0dfd7bb1f0d167dbff566d5941d97c9df0905a3d3c357c4c54e",
+          "companion/src/io/seagull/nx1/display/WechatContactCandidates.java": "192e1474b03e319a9f50f1b9f2eb6d145d504a20cc86833706e6b625ccd1626b",
+          "companion/src/io/seagull/nx1/display/WechatConversationState.java": "1b91b1952bf0591ea88488145387d00c0906bc31333c7c6f58605ab696074c3a",
+          "companion/src/io/seagull/nx1/display/WechatWritePolicy.java": "e8a4263d0344f851f2455a48b41c8ee37efada04056be6b0847095518cfafe1a",
+          "companion/src/io/seagull/nx1/display/ConversationVoice.java": "898d5dc8974f380650f10fd99ca11b104f03f8844d27adeebee649f7b3d56c68",
+          "companion/src/io/seagull/nx1/display/WechatVoiceProvider.java": "1da9ce795734378a64452a0aa9b599705a11e8c75752048fe334faf76e698ca4",
+          "companion/src/io/seagull/nx1/display/WechatVoice.java": "dd8361a24c984566fb855a19002bdac91ea0897bdc68105defc8e88404b66764",
+          "companion/src/io/seagull/nx1/display/WechatSendEvidence.java": "54697582f17a2c348c9435c8e3da26e3f78e5b6b225d364b33ad5a87c3134912",
+          "companion/src/io/seagull/nx1/display/WechatReadDiagnostics.java": "3999e32d1cd9817d4d091f8ecef51cc220b35086b2c1e69f8ffd2decd8ef4988",
+          "companion/src/io/seagull/nx1/rayneobridge/VoiceIntent.java": "e4c6cd8fbff215c93f8f6c4c5cdeec002a92ba875497f2aed9c6d5e8a90a9a9e",
+          "companion/src/io/seagull/nx1/rayneobridge/TypedIntent.java": "9c28a4a0b384baa3bf8c3b8340e5be2007e42032f193b4932e8d1d1826104e78"
+        },
+        "test_source_sha256": {
+          "tests/fixtures/study/android/content/ContentProvider.java": "7e9e83ff3c6f481b96399d2444f4ad0da886a9e4aad2f7b6e3f676d57256f25e",
+          "tests/fixtures/study/android/content/ContentValues.java": "06dfdca61b13727d1ee752f077a5d1c654deb6ea4322b19d738526993c6ac882",
+          "tests/fixtures/study/android/content/Context.java": "871d2b2049a6f7ac8cd9b63821007f56bad37de60279e33a580c1747ad0ad7aa",
+          "tests/fixtures/study/android/database/Cursor.java": "618e32b466071c851b5d24a1a9eea2563331d0b728bd71668e3dedce39dd127a",
+          "tests/fixtures/study/android/net/Uri.java": "9cd515593b5ce35abd479ff9eed08c86c888fc478ed4ffb716da1b4379b8937f",
+          "tests/fixtures/study/android/os/Binder.java": "06dd365e6e983d22761ae47c173c2682b815f4711842c5b5708ad102a94d6e9d",
+          "tests/fixtures/study/android/os/Bundle.java": "843f683f2bf054c997038115409ebf11f4575b35e8b2dd173e3dd9a1bde8f2ea",
+          "tests/fixtures/study/android/os/SystemClock.java": "89d87e6ae34dc5dd0ae653fdc38bf130d00d325a951ea5c2c6c00b5c9125941c",
+          "tests/fixtures/study/Dependencies.java": "94358732a414e10099797650ba89c6d9054ccf78168b58bd54e4c5424b8342d3",
+          "tests/fixtures/study/StudyReadOnlyTest.java": "aa050cfcc0e18960e12992c150472060fc740a328c144164c27a89e912c3ad2d"
         }
       },
       {
@@ -91,7 +127,8 @@
           "tests/fixtures/logger/io/seagull/nx1/rayneobridge/VoiceIssueLogTest.java": "f7a3f765d16e49c3505b9b2aefcbe04a26b13945c93615e864e39c5fbb210e1d"
         }
       }
-    ]
+    ],
+    "logger_result_reused_source_unchanged": true
   },
   "unix_logger": {
     "jdk": "javac 17.0.21.1",
@@ -119,10 +156,30 @@
       }
     ]
   },
-  "unique_assertion_coverage": 1796,
-  "count_note": "Semantic262 + state124 + read/contact/pagination604 + contact aggregate94 + inbox aggregate103 + protocol41 + complete logger568. Windows logger27 is a subset of Unix568, not added twice.",
-  "runner_sha256": "88b59fdab5f0985c07d933fd6f6d98db59fcafb746f1af46d5dcbdde42800556",
+  "unique_assertion_coverage": 1924,
+  "count_note": "Semantic262 + readonly state104 + read/contact604 + contacts94 + inbox103 + wire41 + study denial148 + unchanged complete POSIX logger568. Windows logger27 is a subset of POSIX568.",
+  "runner_sha256": "39e03c15a6e6df7afbe13f93dae4acfd256600e438890cc73a30354505b102c3",
   "network_calls": 0,
   "device_operations": 0,
-  "wechat_sends": 0
+  "wechat_sends": 0,
+  "attempts": [
+    {
+      "suite": "all",
+      "outcome": "semantic navigation fixture reached its 3-second worker timeout while an Android compile ran concurrently",
+      "production_changed": false
+    },
+    {
+      "suite": "semantic",
+      "outcome": "independent serial rerun passed all262",
+      "fixture_changed": false
+    },
+    {
+      "suite": "wechat",
+      "outcome": "passed946"
+    },
+    {
+      "suite": "study",
+      "outcome": "passed148"
+    }
+  ]
 }

@@ -51,6 +51,7 @@ final class WechatVoice {
     }
 
     static JSONObject execute(WechatWire.Read api, Command command, String requestId, boolean sendGrant, Clock clock) throws Exception {
+        if (!WechatWritePolicy.SEND_ENABLED) return WechatWritePolicy.denied(requestId);
         if (!sendGrant) return result("send_authorization_required", false, "", "", requestId, "微信发送还没授权，本条未发送。");
         if (requestId == null || !requestId.matches("[A-Za-z0-9._~-]{8,128}")) {
             return result("invalid_request_id", false, "", "", "", "发送请求编号无效，本条未发送。");
@@ -107,6 +108,7 @@ final class WechatVoice {
 
     static JSONObject executeDirect(WechatWire.Read api, String chat, String label, String body,
             String requestId, boolean sendGrant, Clock clock) throws Exception {
+        if (!WechatWritePolicy.SEND_ENABLED) return WechatWritePolicy.denied(requestId);
         if (!sendGrant) return result("send_authorization_required", false, "", "", requestId, "微信发送还没授权，本条未发送。");
         if (requestId == null || !requestId.matches("[A-Za-z0-9._~-]{8,128}")) {
             return result("invalid_request_id", false, "", "", "", "发送请求编号无效，本条未发送。");
@@ -126,6 +128,7 @@ final class WechatVoice {
 
     private static JSONObject sendTo(WechatWire.Read api, String chat, String label, String body,
             String requestId, Clock clock, long deadline) throws Exception {
+        if (!WechatWritePolicy.SEND_ENABLED) return WechatWritePolicy.denied(requestId);
         String approval = "";
         boolean submitted = false;
         try {
