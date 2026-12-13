@@ -17,10 +17,14 @@ from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 
-from device_config import STATE_DIR
+try:
+    from device_config import STATE_DIR
+except ImportError:
+    STATE_DIR = Path(os.environ.get('NX1_STATE_DIR', '/data/adb/nx1-arc'))
 from official_android import OfficialAppError
 from rayneo_todo_cache import TodoCacheUnavailable, cache_location, read_native_todos
 from rayneo_todo_feed import CacheWatch, delta as feed_delta
@@ -217,8 +221,27 @@ def _default_binding_db_path():
 
 def _default_sync_todo(payload):
     from official_android import sync_official_todo
-    from records import require_recording_idle
-    return sync_official_todo(payload, before_ui=require_recording_idle)
+    main_mod = sys.modules.get('__main__')
+    guard = getattr(main_mod, 'require_recording_idle', None)
+    if guard is None:
+        from records import require_recording_idle as guard
+    return sync_official_todo(payload, before_ui=guard)
+
+
+def _default_binding_lookup(reference):
+    db_path = _default_binding_db_path()
+    if not db_path.is_file():
+        return None
+    try:
+        with closing(sqlite3.connect(db_path, timeout=2.0)) as conn:
+            conn.row_factory = sqlite3.Row
+            row = conn.execute(
+                'SELECT profile, native_id, last_title, last_status FROM native_binding WHERE reference=?',
+                (reference,),
+            ).fetchone()
+            return dict(row) if row and row['native_id'] is not None else None
+    except sqlite3.DatabaseError:
+        return None
 
 
 def _default_wake_peer():
@@ -261,6 +284,7 @@ class LocalTodoHub:
         sync_todo=None,
         cache_path=None,
         binding_path=None,
+        binding_lookup=None,
         wake_peer=None,
         clock=None,
         mono=None,
@@ -272,6 +296,7 @@ class LocalTodoHub:
         self._sync_todo = sync_todo or _default_sync_todo
         self._cache_path = cache_path or cache_location
         self._binding_path = binding_path or _default_binding_db_path
+        self._binding_lookup = binding_lookup or _default_binding_lookup
         self._wake_peer = wake_peer or _default_wake_peer
         self.clock = clock or (lambda: time.time_ns() // 1_000_000)
         self.mono = mono or time.monotonic
@@ -687,6 +712,8 @@ class LocalTodoHub:
                         return json.loads(existing['receipt'])
 
                     link = conn.execute('SELECT * FROM local_links WHERE task_id=?', (task_id,)).fetchone()
+                    if link is None:
+                        link = self._adopt_existing_binding(conn, task_id, reference, now_ms)
                     self._set_meta(conn, 'last_peer_push_ms', now_ms)
 
                     if deleted or status in ('archived', 'trashed'):
@@ -802,6 +829,201 @@ class LocalTodoHub:
                     raise
             self._write_cond.notify_all()
         return receipt
+
+    def _adopt_existing_binding(self, conn, task_id, reference, now_ms, *, snap=None, rows_by_id=None):
+        """Inherit an existing confirmed plain_todo binding into local_links without recreating it."""
+        profile = self._get_meta(conn, 'profile_key')
+        saved = self._binding_lookup(reference)
+        native_id = None
+        source_type = 'manual'
+        rayneo_title = None
+        status = None
+        due_ms = None
+
+        if saved is not None:
+            if profile and saved.get('profile') != profile:
+                return None
+            profile = profile or saved.get('profile')
+            native_id = saved.get('native_id')
+            rayneo_title = saved.get('last_title')
+            status = saved.get('last_status')
+
+        if rows_by_id is None and (native_id is not None or task_id.startswith('rayneo-task-')):
+            try:
+                snap = snap or self._read_todos()
+                if not profile or snap['profile_key'] == profile:
+                    profile = profile or snap['profile_key']
+                    rows_by_id = {r['native_id']: r for r in snap['rows']}
+            except Exception:
+                rows_by_id = {}
+
+        if native_id is None and task_id.startswith('rayneo-task-') and rows_by_id:
+            candidate = task_id[len('rayneo-task-'):]
+            if NATIVE_ID_RE.fullmatch(candidate) and candidate in rows_by_id:
+                native_id = candidate
+
+        if native_id is None or not profile:
+            return None
+        row = rows_by_id.get(native_id) if rows_by_id else None
+        if row is not None:
+            rayneo_title = row['title'].strip()
+            status = row['native_status']
+            source_type = row.get('source_type', 'manual')
+            due = _native_due(row)
+            due_ms = None if due is UNOBSERVED else due
+        if not rayneo_title or status not in ('open', 'done'):
+            return None
+
+        _, display, _ = _project_rayneo_row({'title': rayneo_title, 'source_type': source_type})
+        conn.execute(
+            '''INSERT OR IGNORE INTO local_links(
+                task_id, profile_key, native_id, reference, source_type,
+                rayneo_title, display_title, status, due_ms,
+                yorozuya_version, cloud_synced, cloud_version, conflict_error, updated_ms
+            ) VALUES (?,?,?,?,?,?,?,?,?,0,0,0,NULL,?)''',
+            (task_id, profile, native_id, reference, source_type, rayneo_title, display, status, due_ms, now_ms),
+        )
+        return conn.execute('SELECT * FROM local_links WHERE task_id=?', (task_id,)).fetchone()
+
+    def reconcile(self, body):
+        """Reconcile active Yorozuya tasks against RayNeo cache and existing plain_todo bindings."""
+        if not isinstance(body, dict) or body.keys() - {'tasks'}:
+            raise LocalTodoError('local_todo_invalid_reconcile', 400)
+        tasks = body.get('tasks')
+        if not isinstance(tasks, list) or len(tasks) > 250:
+            raise LocalTodoError('local_todo_invalid_reconcile', 400)
+
+        if self.paused():
+            return {
+                'state': 'paused',
+                'profile_key': self._read_meta('profile_key'),
+                'adopted_links': 0,
+                'queued_outbound': 0,
+                'results': [],
+            }
+
+        try:
+            self.observe_rayneo()
+            snap = self._read_todos()
+        except LocalTodoError:
+            raise
+        except (TodoCacheUnavailable, OfficialAppError, OSError, ValueError) as exc:
+            raise LocalTodoError(_safe_error_code(exc), 503) from exc
+
+        profile = snap['profile_key']
+        rows_by_id = {r['native_id']: r for r in snap['rows']}
+        now_ms = self.clock()
+        adopted = 0
+        queued = 0
+        results = []
+
+        with self._lock:
+            with self._db() as conn:
+                conn.execute('BEGIN IMMEDIATE')
+                try:
+                    pinned = self._get_meta(conn, 'profile_key')
+                    if pinned and pinned != profile:
+                        conn.execute('ROLLBACK')
+                        raise LocalTodoError('rayneo_todo_profile_changed', 409)
+                    self._set_meta(conn, 'profile_key', profile)
+                    self._set_meta(conn, 'last_peer_push_ms', now_ms)
+
+                    for entry in tasks:
+                        if not isinstance(entry, dict):
+                            raise LocalTodoError('local_todo_invalid_reconcile', 400)
+                        task_id = entry.get('task_id')
+                        version = entry.get('version', 1)
+                        status = entry.get('status', 'open')
+                        raw_title = (entry.get('title') or '').strip() if isinstance(entry.get('title'), str) else ''
+                        due_ms = entry.get('due_ms')
+                        if (not isinstance(task_id, str) or not TASK_ID_RE.fullmatch(task_id)
+                                or type(version) is not int or version < 1
+                                or status not in ('open', 'done', 'archived', 'trashed')
+                                or (due_ms is not None and (type(due_ms) is not int or not 0 <= due_ms <= 253402300799999))):
+                            raise LocalTodoError('local_todo_invalid_reconcile', 400)
+                        display = entry.get('display_title')
+                        display = task_display_title(display) if isinstance(display, str) and display.strip() else (
+                            task_display_title(raw_title) if raw_title else ''
+                        )
+                        reference = reference_for(task_id)
+                        link = conn.execute('SELECT * FROM local_links WHERE task_id=?', (task_id,)).fetchone()
+                        if link is None:
+                            link = self._adopt_existing_binding(
+                                conn, task_id, reference, now_ms, snap=snap, rows_by_id=rows_by_id
+                            )
+                            if link is not None:
+                                adopted += 1
+
+                        if link is not None:
+                            live_row = rows_by_id.get(link['native_id'])
+                            ray_title = live_row['title'].strip() if live_row else link['rayneo_title']
+                            ray_status = live_row['native_status'] if live_row else link['status']
+                            if status in ('archived', 'trashed'):
+                                results.append({'task_id': task_id, 'action': 'needs_review', 'native_id': link['native_id']})
+                                continue
+                            if (display == link['display_title'] or raw_title == ray_title or display == ray_title) and status == ray_status:
+                                conn.execute(
+                                    'UPDATE local_links SET yorozuya_version=MAX(yorozuya_version, ?), updated_ms=? WHERE task_id=?',
+                                    (version, now_ms, task_id),
+                                )
+                                results.append({'task_id': task_id, 'action': 'already_synced', 'native_id': link['native_id']})
+                                continue
+                            op_id = 'reconcile-' + _digest(task_id, version, display, status)[:24]
+                            conn.execute(
+                                '''INSERT INTO outbound_queue(
+                                    task_id, operation_id, yorozuya_version, title, display_title,
+                                    status, due_ms, deleted, origin, attempts, due_at, state, error, updated_ms
+                                ) VALUES (?,?,?,?,?,?,?,0,'local_app',0,0,'queued',NULL,?)
+                                ON CONFLICT(task_id) DO UPDATE SET
+                                    operation_id=excluded.operation_id,
+                                    yorozuya_version=excluded.yorozuya_version,
+                                    title=excluded.title,
+                                    display_title=excluded.display_title,
+                                    status=excluded.status,
+                                    due_ms=excluded.due_ms,
+                                    attempts=0, due_at=0, state='queued', error=NULL, updated_ms=excluded.updated_ms''',
+                                (task_id, op_id, version, raw_title, display, status, due_ms, now_ms),
+                            )
+                            queued += 1
+                            results.append({'task_id': task_id, 'action': 'queued', 'native_id': link['native_id']})
+                            continue
+
+                        # Unbound task: sync active open tasks immediately; skip historical done/inactive tasks.
+                        if status != 'open' or not raw_title or not display:
+                            results.append({'task_id': task_id, 'action': 'ignored_unbound_inactive'})
+                            continue
+                        op_id = 'reconcile-' + _digest(task_id, version, display, status)[:24]
+                        conn.execute(
+                            '''INSERT INTO outbound_queue(
+                                task_id, operation_id, yorozuya_version, title, display_title,
+                                status, due_ms, deleted, origin, attempts, due_at, state, error, updated_ms
+                            ) VALUES (?,?,?,?,?,?,?,0,'local_app',0,0,'queued',NULL,?)
+                            ON CONFLICT(task_id) DO UPDATE SET
+                                operation_id=excluded.operation_id,
+                                yorozuya_version=excluded.yorozuya_version,
+                                title=excluded.title,
+                                display_title=excluded.display_title,
+                                status=excluded.status,
+                                due_ms=excluded.due_ms,
+                                attempts=0, due_at=0, state='queued', error=NULL, updated_ms=excluded.updated_ms''',
+                            (task_id, op_id, version, raw_title, display, status, due_ms, now_ms),
+                        )
+                        queued += 1
+                        results.append({'task_id': task_id, 'action': 'queued'})
+                    conn.execute('COMMIT')
+                except Exception:
+                    if conn.in_transaction:
+                        conn.execute('ROLLBACK')
+                    raise
+            if queued:
+                self._write_cond.notify_all()
+        return {
+            'state': 'reconciled',
+            'profile_key': profile,
+            'adopted_links': adopted,
+            'queued_outbound': queued,
+            'results': results,
+        }
 
     def _save_receipt(self, conn, operation_id, task_id, fingerprint, receipt, now_ms):
         conn.execute(
@@ -1173,3 +1395,7 @@ def local_todo_push(body):
 
 def local_todo_ack(body):
     return get_local_todo_hub().ack(body)
+
+
+def local_todo_reconcile(body):
+    return get_local_todo_hub().reconcile(body)

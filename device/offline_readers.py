@@ -65,4 +65,10 @@ def start_offline_readers():
     start_preserver()
     start_caption_preserver(_offline_caption_snapshot, STATE_DIR / 'caption-offline', caption_identity,
                            filename_pattern=r'[a-f0-9]{40}\.json\.gz')
-    start_local_todo(STATE_DIR / 'todo-local')
+    import sys
+    from official_android import sync_official_todo
+    main_mod = sys.modules.get('__main__')
+    guard = getattr(main_mod, 'require_recording_idle', None)
+    if guard is None:
+        from records import require_recording_idle as guard
+    start_local_todo(STATE_DIR / 'todo-local', sync_todo=lambda data: sync_official_todo(data, before_ui=guard))

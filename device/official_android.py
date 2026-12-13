@@ -761,7 +761,18 @@ def create_todo(adb, tree, title, reference, *, exact=False, before_submit=None)
         raise OfficialAppError('rayneo_todo_editor_not_observed')
     # The confirmed create modal belongs to this operation. Read back the exact value before submitting.
     if exact:
-        fill_official_field(adb, tree, fields[0], title, guard='empty')
+        for attempt in range(3):
+            try:
+                fill_official_field(adb, tree, fields[0], title, guard='empty')
+                break
+            except RuntimeError as exc:
+                if attempt == 2 or str(exc) not in ('rayneo_field_precondition_failed', 'rayneo_field_not_unique'):
+                    raise
+                time.sleep(0.25)
+                tree = snapshot(adb, display, OFFICIAL)
+                fields = [n for n in tree['nodes'] if n['editable']]
+                if len(fields) != 1 or not any(n['desc'] == '关闭' for n in tree['nodes']):
+                    raise OfficialAppError('rayneo_todo_editor_not_observed') from exc
     else:
         fill_official_field(adb, tree, fields[0], title)
     for _ in range(6):
@@ -784,10 +795,23 @@ def create_todo(adb, tree, title, reference, *, exact=False, before_submit=None)
             raise OfficialAppError('rayneo_todo_submit_changed')
         tree, submit = fresh, controls
     if exact:
-        fields = [n for n in tree['nodes'] if n['editable']]
-        if len(fields) != 1:
-            raise OfficialAppError('rayneo_todo_editor_not_observed')
-        fill_official_field(adb, tree, fields[0], '', guard='check_equals', expected=title)
+        for attempt in range(3):
+            fields = [n for n in tree['nodes'] if n['editable']]
+            if len(fields) != 1:
+                raise OfficialAppError('rayneo_todo_editor_not_observed')
+            try:
+                fill_official_field(adb, tree, fields[0], '', guard='check_equals', expected=title)
+                break
+            except RuntimeError as exc:
+                if attempt == 2 or str(exc) not in ('rayneo_field_precondition_failed', 'rayneo_field_not_unique'):
+                    raise
+                time.sleep(0.25)
+                fresh = snapshot(adb, display, OFFICIAL)
+                controls = submit_controls(fresh)
+                if (fresh.get('truncated') or fresh['display'] != display or fresh['package'] != OFFICIAL
+                        or not any(n['desc'] == '关闭' for n in fresh['nodes']) or len(controls) != 1):
+                    raise OfficialAppError('rayneo_todo_submit_changed') from exc
+                tree, submit = fresh, controls
     tap_node(adb, tree, submit[0])
     for _ in range(8):
         time.sleep(0.45)

@@ -417,11 +417,64 @@ class LocalTodoHubTests(unittest.TestCase):
                         resp = conn.getresponse()
                         self.assertEqual(resp.status, 200)
                         self.assertEqual(json.loads(resp.read())['state'], 'acknowledged')
+
+                        conn.request('POST', '/v1/local-todo/reconcile', body=b'{"tasks":[]}', headers=headers)
+                        resp = conn.getresponse()
+                        self.assertEqual(resp.status, 200)
+                        self.assertEqual(json.loads(resp.read())['state'], 'reconciled')
                         conn.close()
                     finally:
                         server.shutdown()
                         server.server_close()
                         thread.join(3)
+
+    def test_reconcile_adopts_existing_plain_bindings_and_queues_unsynced_open_tasks(self):
+        self.rows = [
+            make_row('301', '已绑定待办', status='open', source_type='voiceAssistant', created_at_ms=1000, updated_at_ms=1000),
+        ]
+        bound_ref = lts.reference_for('rayneo-task-301')
+        plain_bindings = {
+            bound_ref: {
+                'profile': PROFILE,
+                'native_id': '301',
+                'last_title': '已绑定待办',
+                'last_status': 'open',
+            }
+        }
+        hub = lts.LocalTodoHub(
+            self.root,
+            read_todos=lambda: make_snapshot(list(self.rows), observed_at_ms=self.now_ms),
+            outbound_state=lambda _p: {'by_id': {'301': bound_ref}, 'pending': False},
+            sync_todo=lambda payload: {
+                'state': 'synced_to_official_app',
+                'native_id': '999',
+                'reference': payload['reference'],
+                'title': payload['title'],
+                'native_status': 'open',
+                'title_mode': 'plain',
+                'official_app_readback': True,
+            },
+            binding_lookup=lambda ref: plain_bindings.get(ref),
+            clock=lambda: self.now_ms,
+            mono=lambda: self.mono_val,
+        )
+        res = hub.reconcile({
+            'tasks': [
+                {'task_id': 'rayneo-task-301', 'version': 1, 'title': '已绑定待办', 'status': 'open'},
+                {'task_id': 'yz-unsynced-open', 'version': 1, 'title': '未同步的新待办', 'status': 'open'},
+                {'task_id': 'yz-old-done', 'version': 2, 'title': '历史已完成待办', 'status': 'done'},
+            ]
+        })
+        self.assertEqual(res['state'], 'reconciled')
+        self.assertEqual(res['adopted_links'], 1)
+        self.assertEqual(res['queued_outbound'], 1)
+        by_id = {r['task_id']: r['action'] for r in res['results']}
+        self.assertEqual(by_id['rayneo-task-301'], 'already_synced')
+        self.assertEqual(by_id['yz-unsynced-open'], 'queued')
+        self.assertEqual(by_id['yz-old-done'], 'ignored_unbound_inactive')
+        self.assertTrue(hub.process_one_outbound())
+        self.assertEqual(hub.status()['links_total'], 2)
+        self.assertEqual(hub.status()['outbound_queued'], 0)
 
 
 if __name__ == '__main__':

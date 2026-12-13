@@ -395,11 +395,12 @@ def sync_current_todo(args, deadline, *, background=False):
         validate['desired_status'] = status
     prewrite = ('rayneo_ui_not_ready', 'rayneo_recording_in_use', 'rayneo_live_captions_in_use',
                 'rayneo_capture_session_in_use', 'rayneo_recording_state_unavailable',
-                'rayneo_todo_editor_in_use', 'rayneo_todo_cache_expired', 'rayneo_todo_cache_unavailable')
+                'rayneo_todo_editor_in_use', 'rayneo_todo_cache_expired', 'rayneo_todo_cache_unavailable',
+                'rayneo_field_precondition_failed', 'rayneo_field_not_unique',
+                'rayneo_field_tree_incomplete', 'rayneo_set_text_rejected')
     # Recheck an interrupted edit only when the phone can prove its stable row and prior value.
     # A readback that already matches returns immediately; an unknown draft or conflict stops the edit.
-    bound_edit_errors = ('rayneo_field_change_not_confirmed', 'rayneo_set_text_rejected',
-                         'rayneo_field_precondition_failed', 'rayneo_field_tree_incomplete', 'rayneo_field_not_unique')
+    bound_edit_errors = ('rayneo_field_change_not_confirmed',)
     recoverable = prewrite + (bound_edit_errors if link and profile else ())
     prior = reserve('workbench_task_sync_rayneo', target, retry_prewrite_errors=recoverable)
     recovering = False

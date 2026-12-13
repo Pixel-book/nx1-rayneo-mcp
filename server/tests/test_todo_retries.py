@@ -98,6 +98,34 @@ class TodoReplayTest(unittest.TestCase):
                 bind_todo_request('caller-id', 'second-task', 'other-operation')
             self.assertIsNone(bind_todo_request('next-caller-id', 'first-task', 'canonical-v2'))
 
+    def test_unbound_create_retries_after_prewrite_field_precondition_failure(self):
+        with TemporaryDirectory() as folder, patch.dict('os.environ', {'NX1_OPERATION_DB': str(Path(folder) / 'db')}):
+            task = {'id': 'unbound-new-task', 'kind': 'task', 'version': 1, 'title': '新建未绑定待办',
+                    'display_title': '新建未绑定待办', 'status': 'open', 'deleted': False}
+            ref = '[NX1-' + hashlib.sha256(task['id'].encode()).hexdigest()[:10] + ']'
+            ok_row = {'state': 'synced_to_official_app', 'created': True, 'updated': False,
+                      'native_id': '888', 'reference': ref, 'title': '新建未绑定待办',
+                      'native_status': 'open', 'title_mode': 'plain', 'official_app_readback': True}
+            calls = []
+
+            def flaky_fetch(_port, _path, _key, **kwargs):
+                calls.append(kwargs.get('body'))
+                if len(calls) == 1:
+                    raise DeviceError('rayneo_field_precondition_failed', 409)
+                import json
+                return {}, json.dumps(ok_row).encode('utf-8')
+
+            with patch.object(wb, 'active_task', return_value=task), \
+                    patch.object(gateway, 'private_fetch', side_effect=flaky_fetch):
+                first = wb.task_sync_rayneo({'task_id': task['id'], 'request_id': 'req-precond-1'})
+                self.assertEqual(first['state'], 'unconfirmed')
+                self.assertEqual(first['error'], 'rayneo_field_precondition_failed')
+                self.assertTrue(first['retryable'])
+                second = wb.task_sync_rayneo({'task_id': task['id'], 'request_id': 'req-precond-2'})
+                self.assertEqual(second['state'], 'synced_to_official_app')
+                self.assertEqual(second['native_id'], '888')
+                self.assertEqual(len(calls), 2)
+
 
 if __name__ == '__main__':
     unittest.main()

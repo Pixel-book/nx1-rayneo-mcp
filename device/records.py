@@ -399,12 +399,14 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError, TimeoutError):
                 return
             return
-        if self.path in ('/v1/local-todo/pull', '/v1/local-todo/push', '/v1/local-todo/ack'):
-            from local_todo_sync import LocalTodoError, local_todo_ack, local_todo_pull, local_todo_push
+        if self.path in ('/v1/local-todo/pull', '/v1/local-todo/push', '/v1/local-todo/ack', '/v1/local-todo/reconcile'):
+            from local_todo_sync import (LocalTodoError, local_todo_ack, local_todo_pull,
+                                         local_todo_push, local_todo_reconcile)
             handlers = {
                 '/v1/local-todo/pull': (local_todo_pull, 4_096, 'local_todo_invalid_pull'),
                 '/v1/local-todo/push': (local_todo_push, 120_000, 'local_todo_invalid_push'),
                 '/v1/local-todo/ack': (local_todo_ack, 64_000, 'local_todo_invalid_ack'),
+                '/v1/local-todo/reconcile': (local_todo_reconcile, 240_000, 'local_todo_invalid_reconcile'),
             }
             fn, max_len, err_code = handlers[self.path]
             try:

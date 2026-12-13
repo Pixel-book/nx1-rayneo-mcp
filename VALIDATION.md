@@ -10,8 +10,8 @@ Verified the parameterized public sources on 2026-12-13 (Asia/Shanghai).
 | Network decisions | 50 JVM checks, two-host failure policy, cooldown, network changes and restricted routes | No live radio switching |
 | Server on Ubuntu | 257 tests, 256 passed, 1 optional MCP SDK test skipped | Pre-local-todo-sync Ubuntu baseline; re-run pending for new local-first relay test |
 | Device readers on Ubuntu | 113 tests passed | Pre-local-todo-sync Ubuntu baseline; re-run pending for new local todo hub tests |
-| Server on Windows | 258 tests, 255 passed, 3 skipped | Includes `local_first` relay coordination; POSIX and optional SDK checks skipped |
-| Device readers on Windows | 120 tests, 115 passed, 5 skipped | Includes phone-local bidirectional todo hub & loopback auth; POSIX checks skipped |
+| Server on Windows | 259 tests, 256 passed, 3 skipped | Includes `local_first`/`auto_local_first` relay coordination and unbound pre-write retry; POSIX and optional SDK checks skipped |
+| Device readers on Windows | 121 tests, 116 passed, 5 skipped | Includes phone-local bidirectional todo hub, binding adoption/reconcile & loopback auth; POSIX checks skipped |
 | Publication | Gitleaks and checks for personal data and private artifacts | Review scope limited to public source files |
 
 See `android/PUBLIC_BUILD_VERIFICATION.json`, `android/PUBLIC_CORE_TEST_VERIFICATION.json`, `device/PUBLIC_OFFLINE_VERIFICATION.json` and `device/PUBLIC_NETWORK_DIAGNOSTICS_VERIFICATION.json` and `server/verification.json` for component detail. CI runs the public Python suites without device credentials. Android core tests require the documented local SDK, JDK and digest-verified JSON test dependency.
