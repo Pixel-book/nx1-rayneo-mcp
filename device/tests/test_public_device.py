@@ -48,7 +48,7 @@ class PublicDeviceTests(unittest.TestCase):
                     self.assertTrue(name in sys.stdlib_module_names or name in modules, (path.name, name))
         for name in ('records', 'official_android', 'plain_todo', 'nx1_display', 'nx1_arc',
                      'device_diagnostics', 'glasses_status', 'rayneo_todo_cache', 'rayneo_todo_feed',
-                     'rayneo_lifelog', 'lifelog_mdbx'):
+                     'rayneo_lifelog', 'lifelog_mdbx', 'local_todo_sync'):
             module = importlib.import_module(name)
             self.assertEqual(Path(module.__file__).resolve().parent, DEVICE)
 

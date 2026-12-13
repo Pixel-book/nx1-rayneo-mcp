@@ -429,6 +429,28 @@ class RelayTest(unittest.TestCase):
         self.assertEqual((method,body['status'],body['expected_version']),('PATCH','done',2))
         self.assertNotIn('title',body)
 
+    def test_local_first_mode_yields_regular_todo_relay_but_preserves_voice_commands(self):
+        with patch.dict(os.environ, NX1_TODO_RELAY_MODE='local_first'):
+            self.assertEqual(r.relay_mode(), 'local_first')
+            with patch.object(r, 'import_phone') as imp, patch.object(r.wb, 'task_sync_rayneo') as push:
+                r.deliver('canonical', ID, {'version': 2, 'deleted': False})
+                r.deliver('phone', NATIVE, {'kind': 'created', 'profile_key': PROFILE})
+                imp.assert_not_called()
+                push.assert_not_called()
+                # Server-side native voice commands still pass through.
+                cmd = {'kind': 'created', 'profile_key': PROFILE, 'command_created_ms': 1796562300000}
+                r.deliver('phone', NATIVE, cmd)
+                imp.assert_called_once_with(NATIVE, cmd)
+        with patch.object(r.gateway, 'read_records', return_value={'mode': 'phone_local_first', 'active': True, 'paused': False}):
+            info = r.phone_local_bridge_status()
+            self.assertTrue(info['available'])
+            self.assertTrue(info['active'])
+            wb_info = r.wb.local_todo_status()
+            self.assertTrue(wb_info['available'])
+        with patch.object(r.gateway, 'read_records', side_effect=r.gateway.DeviceError('device_offline_or_timeout')):
+            self.assertFalse(r.phone_local_bridge_status()['available'])
+            self.assertFalse(r.wb.local_todo_status()['available'])
+
 
 if __name__=='__main__':
     unittest.main()

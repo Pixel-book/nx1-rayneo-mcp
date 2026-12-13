@@ -8,10 +8,10 @@ Verified the parameterized public sources on 2026-12-13 (Asia/Shanghai).
 | Android configuration | 5 Python configuration checks passed | Not runtime OAuth enrollment |
 | Android core behavior | 1,924 distinct checks of voice, read-only messaging, state and diagnostics | Includes the unchanged logger suite. No real messages or glasses interaction |
 | Network decisions | 50 JVM checks, two-host failure policy, cooldown, network changes and restricted routes | No live radio switching |
-| Server on Ubuntu | 257 tests, 256 passed, 1 optional MCP SDK test skipped | Temporary synthetic data |
-| Device readers on Ubuntu | 113 tests passed | Synthetic input |
-| Server on Windows | 257 tests, 254 passed, 3 skipped | POSIX and optional SDK checks |
-| Device readers on Windows | 113 tests, 108 passed, 5 skipped | Platform-specific tests covered on Ubuntu |
+| Server on Ubuntu | 257 tests, 256 passed, 1 optional MCP SDK test skipped | Pre-local-todo-sync Ubuntu baseline; re-run pending for new local-first relay test |
+| Device readers on Ubuntu | 113 tests passed | Pre-local-todo-sync Ubuntu baseline; re-run pending for new local todo hub tests |
+| Server on Windows | 258 tests, 255 passed, 3 skipped | Includes `local_first` relay coordination; POSIX and optional SDK checks skipped |
+| Device readers on Windows | 120 tests, 115 passed, 5 skipped | Includes phone-local bidirectional todo hub & loopback auth; POSIX checks skipped |
 | Publication | Gitleaks and checks for personal data and private artifacts | Review scope limited to public source files |
 
 See `android/PUBLIC_BUILD_VERIFICATION.json`, `android/PUBLIC_CORE_TEST_VERIFICATION.json`, `device/PUBLIC_OFFLINE_VERIFICATION.json` and `device/PUBLIC_NETWORK_DIAGNOSTICS_VERIFICATION.json` and `server/verification.json` for component detail. CI runs the public Python suites without device credentials. Android core tests require the documented local SDK, JDK and digest-verified JSON test dependency.

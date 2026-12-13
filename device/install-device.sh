@@ -11,12 +11,12 @@ case "$module_name" in ''|*[!a-zA-Z0-9_-]*) echo 'invalid_module_path' >&2; exit
 [ ! -e "$target" ] || { echo 'existing_install_not_overwritten' >&2; exit 1; }
 [ -f "$source_dir/device.env" ] || { echo 'copy_and_edit_device.env.example_first' >&2; exit 1; }
 [ -f "$source_dir/lifelog_lib/libmdbx.so" ] || { echo 'build_mdbx.py_required' >&2; exit 1; }
-for file in records.py offline_readers.py offline_lifelog.py offline_lifelog_store.py offline_captions.py offline_caption_store.py device_config.py official_android.py plain_todo.py nx1_display.py nx1_arc.py device_diagnostics.py glasses_status.py lifelog_mdbx.py rayneo_lifelog.py rayneo_todo_cache.py rayneo_todo_feed.py service.sh records-service.sh module.prop; do
+for file in records.py offline_readers.py offline_lifelog.py offline_lifelog_store.py offline_captions.py offline_caption_store.py local_todo_sync.py device_config.py official_android.py plain_todo.py nx1_display.py nx1_arc.py device_diagnostics.py glasses_status.py lifelog_mdbx.py rayneo_lifelog.py rayneo_todo_cache.py rayneo_todo_feed.py service.sh records-service.sh module.prop; do
     [ -f "$source_dir/$file" ] && [ ! -L "$source_dir/$file" ] || exit 1
 done
 umask 077
 mkdir "$target"
-for file in records.py offline_readers.py offline_lifelog.py offline_lifelog_store.py offline_captions.py offline_caption_store.py device_config.py official_android.py plain_todo.py nx1_display.py nx1_arc.py device_diagnostics.py glasses_status.py lifelog_mdbx.py rayneo_lifelog.py rayneo_todo_cache.py rayneo_todo_feed.py service.sh records-service.sh module.prop device.env; do
+for file in records.py offline_readers.py offline_lifelog.py offline_lifelog_store.py offline_captions.py offline_caption_store.py local_todo_sync.py device_config.py official_android.py plain_todo.py nx1_display.py nx1_arc.py device_diagnostics.py glasses_status.py lifelog_mdbx.py rayneo_lifelog.py rayneo_todo_cache.py rayneo_todo_feed.py service.sh records-service.sh module.prop device.env; do
     cp "$source_dir/$file" "$target/$file"
 done
 mkdir "$target/lifelog_lib"

@@ -5,6 +5,7 @@ from device_config import STATE_DIR
 from rayneo_lifelog import location, read_rows, page, digest, LifelogUnavailable
 from offline_lifelog import configure_preserver, start_preserver
 from offline_captions import start_caption_preserver
+from local_todo_sync import start_local_todo
 
 def source_identity():
     path, account = location()
@@ -64,3 +65,4 @@ def start_offline_readers():
     start_preserver()
     start_caption_preserver(_offline_caption_snapshot, STATE_DIR / 'caption-offline', caption_identity,
                            filename_pattern=r'[a-f0-9]{40}\.json\.gz')
+    start_local_todo(STATE_DIR / 'todo-local')

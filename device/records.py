@@ -399,6 +399,26 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError, TimeoutError):
                 return
             return
+        if self.path in ('/v1/local-todo/pull', '/v1/local-todo/push', '/v1/local-todo/ack'):
+            from local_todo_sync import LocalTodoError, local_todo_ack, local_todo_pull, local_todo_push
+            handlers = {
+                '/v1/local-todo/pull': (local_todo_pull, 4_096, 'local_todo_invalid_pull'),
+                '/v1/local-todo/push': (local_todo_push, 120_000, 'local_todo_invalid_push'),
+                '/v1/local-todo/ack': (local_todo_ack, 64_000, 'local_todo_invalid_ack'),
+            }
+            fn, max_len, err_code = handlers[self.path]
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if not 1 <= length <= max_len:
+                    raise ValueError('invalid_body')
+                self.respond(200, fn(json.loads(self.rfile.read(length))))
+            except LocalTodoError as exc:
+                self.respond(exc.status, {'error': exc.code})
+            except (ValueError, UnicodeError):
+                self.respond(400, {'error': err_code})
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                return
+            return
         operation = {'/v1/school-notice': school_notice,
                      '/v1/note-stage': stage_official_note, '/v1/note-import': import_official_note,
                      '/v1/todo-sync': lambda data: sync_official_todo(data, before_ui=require_recording_idle)}.get(self.path)
@@ -478,6 +498,16 @@ class Handler(BaseHTTPRequestHandler):
                     self.respond(exc.status, {'error': str(exc)})
                 except ValueError:
                     self.respond(400, {'error': 'lifelog_invalid_query'})
+                return
+            if route.path == '/v1/local-todo/status':
+                from local_todo_sync import LocalTodoError, local_todo_status
+                if route.query:
+                    self.respond(400, {'error': 'local_todo_invalid_query'})
+                else:
+                    try:
+                        self.respond(200, local_todo_status())
+                    except LocalTodoError as exc:
+                        self.respond(exc.status, {'error': exc.code})
                 return
             if route.path == '/v1/todo-native-row':
                 from rayneo_todo_feed import TodoCacheUnavailable, todo_native_row

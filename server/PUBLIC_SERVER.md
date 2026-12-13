@@ -9,7 +9,7 @@
 - `capture_preserved.py`：每分钟检查手机已经保存的字幕会话，只导入新建或变更项。账号身份和会话 ID 共同绑定，分批、分页、请求租约和重复读取均做检查；不会新开录音或替换当前捕获。
 - `lifelog_journal.py`：保存成功读到的官方全天智记缓存片段。空缓存不会删除已保存内容。时间是手机接收时间，不是音频时间；手机本地缓存过期、采集暂停和本地缺口分别保留，HTTP 成功不等于原始内容新鲜。
 - `diagnostic_collect.py`、`issue_store.py`、`gateway_issues.py`：低频有界诊断、机器恢复观察、本人补注、附近状态快照。机器恢复不自动把问题标为解决。
-- `workbench_bridge.py`、`todo_relay.py`、`operation_store.py`：外部万事屋任务接口、ID 绑定、请求幂等和待重试队列。学习/项目/生活身份保留。新部署不会自动重放原用户的首次归档操作，也不带任何原绑定数据。
+- `workbench_bridge.py`、`todo_relay.py`、`operation_store.py`：外部万事屋任务接口、ID 绑定、请求幂等和待重试队列。学习/项目/生活身份保留。新部署不会自动重放原用户的首次归档操作，也不带任何原绑定数据。设置 `NX1_TODO_RELAY_MODE=local_first` 时，常规双向任务同步让位于手机端本地实时桥接（`device/local_todo_sync.py` ↔ 手机万事屋 App ↔ 云端），避免服务端与手机双写冲突。
 - `school_schedule.py`、`school_bells.py`：通过万事屋的学校课表查询及可关闭提醒。未登记课表和没有课程分开返回。
 - `school_query_audit.py`、`voice_observation_audit.py`：本地读取自己服务的结构化审计，不取问句正文。服务名可用 `NX1_GATEWAY_UNIT` 配置。
 

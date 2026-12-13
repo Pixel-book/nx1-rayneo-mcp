@@ -28,6 +28,19 @@ def available():
     return KEY.is_file()
 
 
+def local_todo_status():
+    """Read privacy-safe phone-local bidirectional todo hub status without exposing task text."""
+    from gateway import DeviceError, read_records
+
+    try:
+        info = read_records('/v1/local-todo/status', timeout=4)
+    except DeviceError as exc:
+        return {'available': False, 'error': str(exc)}
+    if not isinstance(info, dict) or info.get('mode') != 'phone_local_first':
+        return {'available': False, 'error': 'local_todo_status_invalid'}
+    return {'available': True, **info}
+
+
 def workbench(tool, args, *, timeout=5.0):
     from gateway import DeviceError, fetch, read_token, rpc_result
 

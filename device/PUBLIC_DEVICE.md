@@ -39,6 +39,10 @@ ARC 只作为另行安装的开源应用与协议对端。本目录 `nx1_arc.py`
 | `/v1/caption-preserved?view=sessions` | 本机历史会话清单，offset/limit/snapshot_id 分页 |
 | `/v1/caption-preserved?view=session&session_id=…` | 指定历史会话的字幕，支持 from_ms/to_ms、最长三小时窗口及分页 |
 | `/v1/caption-preserver` | 字幕保存器状态、会话/段数、是否发生保留容量裁剪 |
+| `/v1/local-todo/status` | 手机本地万事屋 ↔ 雷鸟双向实时待办引擎状态、排队与云同步进度，不含任务正文或凭据 |
+| `/v1/local-todo/pull` | 本机长轮询雷鸟待办增量事件（`inotify` 实时唤醒），供本机万事屋客户端离线优先写入后再云端同步 |
+| `/v1/local-todo/push` | 接收本机万事屋客户端推送的待办创建/修改/完成事件，幂等去重并抑制回声后写入雷鸟原厂 App（录音活跃时自动退避重试） |
+| `/v1/local-todo/ack` | 确认本机消费游标并记录万事屋本地/云端已同步版本，防止重复写入或环路 |
 
 这些接口均复用原 Bearer 认证和回环绑定，不接收任意路径或远端地址。历史字幕回包 `historical:true`；其中 `state:"active"` 仅兼容内部快照重放格式，不证明当前在录音。配套服务端按 source_identity + session_id 导入独立历史采集，不启动或替换当前采集。分页快照变化返回409，不能把两次修订的页拼成完整课程。
 

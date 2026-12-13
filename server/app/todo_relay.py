@@ -5,6 +5,7 @@ from server_config import CONFIG_ROOT
 import hashlib
 import json
 import logging
+import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -485,7 +486,33 @@ def import_phone(native_id, event):
             raise gateway.DeviceError(result.get('error', 'rayneo_todo_state_unconfirmed'), 409)
 
 
+def relay_mode():
+    mode = os.environ.get('NX1_TODO_RELAY_MODE', 'cloud').strip().lower()
+    return mode if mode in ('cloud', 'local_first') else 'cloud'
+
+
+def phone_local_bridge_status():
+    try:
+        info = gateway.read_records('/v1/local-todo/status', timeout=4)
+    except gateway.DeviceError as exc:
+        return {'available': False, 'error': safe_reason(exc)}
+    if not isinstance(info, dict) or info.get('mode') != 'phone_local_first':
+        return {'available': False, 'error': 'local_todo_status_invalid'}
+    return {'available': True, **info}
+
+
+def local_first_owns_event(source, event):
+    if relay_mode() != 'local_first':
+        return False
+    if source == 'phone' and 'command_created_ms' in event:
+        return False
+    return True
+
+
 def deliver(source, entity, event):
+    if local_first_owns_event(source, event):
+        LOG.info('yielding %s todo relay to phone_local_first hub', source)
+        return
     if source == 'phone':
         return import_phone(entity, event)
     if baseline_revision(entity, event):
@@ -541,7 +568,8 @@ def run_one():
 def main():
     initialize()
     logging.basicConfig(level=logging.INFO)
-    for name, feed in (('canonical', canonical_feed), ('phone', phone_feed)):
+    feeds = (('phone', phone_feed),) if relay_mode() == 'local_first' else (('canonical', canonical_feed), ('phone', phone_feed))
+    for name, feed in feeds:
         Thread(target=consume, args=(name, feed), daemon=True).start()
     Thread(target=school_bells.run, name='school-bells', daemon=True).start()
     while True:
