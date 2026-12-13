@@ -486,9 +486,12 @@ def import_phone(native_id, event):
             raise gateway.DeviceError(result.get('error', 'rayneo_todo_state_unconfirmed'), 409)
 
 
+_LOCAL_PEER_CACHE = {'at': -60.0, 'active': False}
+
+
 def relay_mode():
     mode = os.environ.get('NX1_TODO_RELAY_MODE', 'cloud').strip().lower()
-    return mode if mode in ('cloud', 'local_first') else 'cloud'
+    return mode if mode in ('cloud', 'local_first', 'auto_local_first') else 'cloud'
 
 
 def phone_local_bridge_status():
@@ -501,12 +504,30 @@ def phone_local_bridge_status():
     return {'available': True, **info}
 
 
+def phone_local_peer_active():
+    now = time.monotonic()
+    if now - _LOCAL_PEER_CACHE['at'] < 10.0:
+        return _LOCAL_PEER_CACHE['active']
+    info = phone_local_bridge_status()
+    active = bool(
+        info.get('available') is True
+        and info.get('active') is True
+        and info.get('paused') is False
+        and (info.get('last_peer_pull_ms') is not None or info.get('last_peer_push_ms') is not None)
+    )
+    _LOCAL_PEER_CACHE.update(at=now, active=active)
+    return active
+
+
 def local_first_owns_event(source, event):
-    if relay_mode() != 'local_first':
+    mode = relay_mode()
+    if mode == 'cloud':
         return False
     if source == 'phone' and 'command_created_ms' in event:
         return False
-    return True
+    if mode == 'local_first':
+        return True
+    return phone_local_peer_active()
 
 
 def deliver(source, entity, event):

@@ -450,6 +450,14 @@ class RelayTest(unittest.TestCase):
         with patch.object(r.gateway, 'read_records', side_effect=r.gateway.DeviceError('device_offline_or_timeout')):
             self.assertFalse(r.phone_local_bridge_status()['available'])
             self.assertFalse(r.wb.local_todo_status()['available'])
+        with patch.dict(os.environ, NX1_TODO_RELAY_MODE='auto_local_first'):
+            r._LOCAL_PEER_CACHE['at'] = -60.0
+            with patch.object(r.gateway, 'read_records', return_value={'mode': 'phone_local_first', 'active': True, 'paused': False, 'last_peer_pull_ms': None, 'last_peer_push_ms': None}):
+                self.assertFalse(r.local_first_owns_event('canonical', {'version': 2, 'deleted': False}))
+            r._LOCAL_PEER_CACHE['at'] = -60.0
+            with patch.object(r.gateway, 'read_records', return_value={'mode': 'phone_local_first', 'active': True, 'paused': False, 'last_peer_pull_ms': 12345, 'last_peer_push_ms': None}):
+                self.assertTrue(r.local_first_owns_event('canonical', {'version': 2, 'deleted': False}))
+                self.assertFalse(r.local_first_owns_event('phone', {'kind': 'created', 'command_created_ms': 12345}))
 
 
 if __name__=='__main__':
