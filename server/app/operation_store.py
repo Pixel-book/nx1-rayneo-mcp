@@ -45,25 +45,30 @@ def database():
         yield db
 
 
-def reserve(name, args, *, retry_prewrite_errors=()):
+def reserve(name, args, *, retry_prewrite_errors=(), lookup_only=False):
     from gateway import DeviceError
 
     fingerprint = hashlib.sha256(json.dumps([name, args], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     with database() as db:
-        inserted = db.execute('INSERT OR IGNORE INTO writes VALUES (?, ?, NULL)', (args['request_id'], fingerprint))
-        if inserted.rowcount:
+        if not lookup_only:
+            inserted = db.execute('INSERT OR IGNORE INTO writes VALUES (?, ?, NULL)', (args['request_id'], fingerprint))
+            if inserted.rowcount:
+                return None
+        row = db.execute('SELECT fingerprint,receipt FROM writes WHERE id=?', (args['request_id'],)).fetchone()
+        if not row:
             return None
-        known, receipt = db.execute('SELECT fingerprint,receipt FROM writes WHERE id=?', (args['request_id'],)).fetchone()
+        known, receipt = row
         if known != fingerprint:
             raise DeviceError('operation_id_conflict', 409)
         if not receipt:
-            return {'state': 'unconfirmed', 'error': 'submission_in_progress_or_interrupted'}
+            return None if lookup_only else {'state': 'unconfirmed', 'error': 'submission_in_progress_or_interrupted'}
         confirmed = json.loads(receipt)
         if name == 'workbench_task_sync_rayneo' and confirmed.get('error') in BOUND_RENAME_ERRORS:
             return confirmed  # A verified bound rename must use reserve_bound_rename_retry.
         if confirmed.get('retryable') or (confirmed.get('state') == 'unconfirmed'
                                            and confirmed.get('error') in retry_prewrite_errors):
-            db.execute('UPDATE writes SET receipt=NULL WHERE id=?', (args['request_id'],))
+            if not lookup_only:
+                db.execute('UPDATE writes SET receipt=NULL WHERE id=?', (args['request_id'],))
             return None
         return confirmed
 

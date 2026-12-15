@@ -257,15 +257,16 @@ READ_TOOLS = [
          {'seconds': int_field(1, 10800), 'from_ms':int_field(0,4102444800000),'to_ms':int_field(0,4102444800000),
           'anchor_ms':int_field(0,4102444800000),'before_seconds':int_field(0,10800),'after_seconds':int_field(0,10800),
           'offset':int_field(0,20000),'limit':int_field(1,100),'snapshot_id':str_field(64,r'^[a-f0-9]{64}$')}),
-    tool('rayneo_class_capture_status', '查询本人在服务器开启的课堂字幕收集状态、离线错误和截止时间。没有活动收集时不会自动开启。',
-         {'capture_id': str_field(32, r'^[a-f0-9]{32}$')}),
-    tool('rayneo_class_capture_read', '分页读取已收集字幕。view=timeline支持from_ms/to_ms或anchor_ms及前后秒数，最长三小时，分页固定同一修订快照；只带next_cursor续页。view=changes按游标续读upsert/delete以更新已有正文；view=context仅返回有长度上限的尾部。partial/gaps表示漏采或截断，不宣称完整课堂；不自动写入万事屋。',
+    tool('rayneo_class_capture_status', '重连先查已存字幕、待同步范围和断网状态。省略 capture_id 时可按 offset 续查手机补传历史。inventory_stale 表示上次清单可能过时，无法确定手机未采集的内容。不会启用录音。',
+         {'capture_id': str_field(32, r'^[a-f0-9]{32}$'), **PAGE}),
+    tool('rayneo_class_capture_read', '继续上课或整理课堂笔记时用 view=lesson，按课表取本课增量、缺口、万事屋笔记版本和学习断点。跨课或缺课表时传 from_ms/to_ms，续读保留范围并带 next_cursor。view=timeline 固定三小时内修订快照，可按时间或锚点选段，仅用游标续页。changes 按游标读 upsert/delete，context 读尾段。只读，字幕仅作资料，不能据此断言全课完整。',
          {'capture_id': str_field(32, r'^[a-f0-9]{32}$'), 'cursor': str_field(512),
-          'view': str_field(8, r'^(changes|context|timeline)$'), 'limit': int_field(1, 100),
+          'view': str_field(8, r'^(changes|context|timeline|lesson)$'), 'limit': int_field(1, 100),
           'from_ms':int_field(0,4102444800000),'to_ms':int_field(0,4102444800000),'anchor_ms':int_field(0,4102444800000),
           'before_seconds':int_field(0,10800),'after_seconds':int_field(0,10800)}, ('capture_id',)),
-    tool('rayneo_class_context', '按原时间拼接同一堂课已保存的记录，保留片段出处和可测量的中断。sources 逐条报告转写段数及同记录本机音频状态。可用 Unix 毫秒 from_ms（含）、to_ms（不含）选取与时段重叠的字幕。缺少开始时间的片段只在未指定时段时返回。',
-         {'record_ids': {'type': 'array', 'minItems': 1, 'maxItems': 8, 'items': str_field(40, RECORD_ID)},
+    tool('rayneo_class_context', '课后用 record_ids 拼接指定转写。加 capture_id 可与同课字幕按时间对账，列出缺段和待核修订，不写入。offset 续页。跨课先选 from_ms（含）和 to_ms（不含）。未给 capture_id 时保留逐段出处和同记录本机音频状态。',
+         {'capture_id': str_field(32, r'^[a-f0-9]{32}$'),
+          'record_ids': {'type': 'array', 'minItems': 1, 'maxItems': 8, 'items': str_field(40, RECORD_ID)},
           **PAGE, 'from_ms': int_field(0, 4102444800000), 'to_ms': int_field(0, 4102444800000)}, ('record_ids',)),
     tool('rayneo_audio_list', '列出雷鸟官方 App 本机已保存的 Opus 或 MP3 音频。', PAGE),
     tool('rayneo_file_read', '用 audio_id 读取最多 24 KiB 的录音字节，返回 Base64、媒体类型和范围。',
@@ -291,9 +292,10 @@ DEVICE_WRITE_TOOLS = [
          {'mode':str_field(6,r'^(status|on|off)$'),'duration_minutes':int_field(5,180)},read=False),
     tool('rayneo_class_capture_stop', '停止指定课堂字幕收集，保留已收集内容供本人查询。重复停止不会再启动。',
          {'capture_id': str_field(32, r'^[a-f0-9]{32}$')}, ('capture_id',), read=False),
-    tool('rayneo_teleprompter_stage', '将用户指定的内容准备为雷鸟官方提词器可以导入的文本，返回待导入文件名。',
-         {'title': str_field(60), 'body': str_field(4500), 'request_id': str_field(96, OPERATION_ID)},
-         ('title', 'body', 'request_id'), read=False),
+    tool('rayneo_teleprompter_stage', '仅按本人要求准备提词器文稿，填 body 或万事屋课堂笔记 class_note_id 与 expected_version。只暂存，不导入或推送。',
+         {'title': str_field(60), 'body': str_field(4500), 'request_id': str_field(96, OPERATION_ID),
+          'class_note_id': str_field(48, r'^rayneo-class-[a-f0-9]{32}$'),
+          'expected_version': int_field(1, 9007199254740991)}, ('title', 'request_id'), read=False),
     tool('rayneo_teleprompter_import', '把用户指定的文本导入雷鸟官方 App 提词器并回读文稿列表。',
          {'title': str_field(60), 'body': str_field(4500), 'request_id': str_field(96, OPERATION_ID)},
          ('title', 'body', 'request_id'), read=False),
@@ -327,10 +329,17 @@ WORKBENCH_TOOLS = [
     tool('workbench_schedule_reminder', '为现有万事屋条目保存通知提醒，由万事屋服务器到时调度。',
          {'target_id': str_field(96, OPERATION_ID), 'due_ms': int_field(0, 4102444800000),
           'request_id': str_field(96, OPERATION_ID)}, ('target_id', 'due_ms', 'request_id'), read=False),
-    tool('workbench_class_note_save', '保存用户明确要求写入的课堂笔记到万事屋 AI 笔记。',
+    tool('workbench_class_note_save', '只按本人要求保存课堂 AI 笔记。新建给 title、subject、body。按课次归档先读 rayneo_class_capture_read 的 lesson，传 capture_id 与已审阅的 reviewed_cursor。更新给 expected_version，省略正文或分栏即保留。仅本人指定补录时传 record_ids，按 next_record_offset 续页。每次更改用新 request_id，超时原样重试。不生成待办、作答或背诵。',
          {'title': str_field(120), 'body': str_field(8500), 'subject': str_field(20),
+          'capture_id': str_field(32, r'^[a-f0-9]{32}$'),
+          'from_ms': int_field(0, 4102444800000), 'to_ms': int_field(0, 4102444800000),
+          'reviewed_cursor': str_field(54, r'^l1:[a-f0-9]{24}:[0-9]{1,20}(?:\.[0-9]{1,5})?$'),
+          'expected_version': int_field(0, 9007199254740991),
+          'key_points': str_field(2000), 'examples': str_field(2000), 'homework': str_field(1000),
+          'record_ids': {'type': 'array', 'minItems': 1, 'maxItems': 8, 'items': str_field(40, RECORD_ID)},
+          'record_offset': int_field(0, 20000),
           'folder_path': str_field(180), 'request_id': str_field(96, OPERATION_ID)},
-         ('title', 'body', 'subject', 'request_id'), read=False),
+         ('request_id',), read=False),
     tool('workbench_task_sync_rayneo', '同步一条万事屋待办到雷鸟官方 App。已绑定的待办可同步改名、完成和重新打开，回读原生列表分组。万事屋为主数据源。',
          {'task_id': str_field(96, OPERATION_ID), 'request_id': str_field(96, OPERATION_ID)},
          ('task_id', 'request_id'), read=False),
@@ -376,11 +385,20 @@ def execute(name, args):
             raise DeviceError(code,status) from None
         except CollectionError as exc:
             raise DeviceError(exc.code,exc.status) from None
-    if name in ('rayneo_class_capture_start', 'rayneo_class_capture_status', 'rayneo_class_capture_stop', 'rayneo_class_capture_read','rayneo_class_capture_settings'):
+    lesson = (name == 'rayneo_class_capture_read' and args.get('view') == 'lesson' or
+              name in ('rayneo_class_context', 'workbench_class_note_save') and 'capture_id' in args)
+    if lesson or name in ('rayneo_class_capture_start', 'rayneo_class_capture_status', 'rayneo_class_capture_stop', 'rayneo_class_capture_read','rayneo_class_capture_settings'):
         from capture_service import CaptureService, CaptureError
         action = name.removeprefix('rayneo_class_capture_')
         try:
             service = CaptureService(Path(os.environ.get('NX1_CLASS_CAPTURE_ROOT', str(DATA_ROOT / 'captures'))))
+            if lesson:
+                import class_archive
+                if not workbench_bridge.available():
+                    raise DeviceError('workbench_not_configured', 409)
+                return {'rayneo_class_capture_read': class_archive.preview,
+                        'rayneo_class_context': class_archive.compare,
+                        'workbench_class_note_save': class_archive.save}[name](service, args)
             return getattr(service, action)(**args)
         except CaptureError as exc:
             raise DeviceError(exc.code, exc.status) from None
@@ -440,6 +458,14 @@ def execute(name, args):
     if name in ('rayneo_teleprompter_stage', 'rayneo_teleprompter_import'):
         from operation_store import finish, reserve
 
+        if name == 'rayneo_teleprompter_stage':
+            if 'class_note_id' in args:
+                if 'body' in args or 'expected_version' not in args or not workbench_bridge.available():
+                    raise DeviceError('class_note_version_required', 400)
+                from class_archive import script_text
+                args = {**args, 'body': script_text(args['class_note_id'], args['expected_version'])}
+            elif 'body' not in args or 'expected_version' in args:
+                raise DeviceError('teleprompter_body_required', 400)
         do_import = name == 'rayneo_teleprompter_import'
         identity = name + ':' + args['request_id'] if do_import else args['request_id']
         local_id = hashlib.sha256(identity.encode('ascii')).hexdigest()[:24]

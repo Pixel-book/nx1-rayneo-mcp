@@ -24,6 +24,13 @@
 | 万事屋 | `workbench_memory_and_tasks`、`workbench_recall_and_devices` 等现有工具；适配代码内明确动作、CAS 版本和设备身份字段 |
 | 微信 | Android 扩展使用自身获准的外部 OAuth/MCP；私有 StickOS 服务及账号不在此目录，选候选和拟稿不自动发送 |
 
+## 课堂增量归档（0.2.0）
+
+1. 通过 `rayneo_class_capture_status` 取得采集编号。`preserved_history` 中 `retained` 是服务器已留存的段数和首末段起点，旧记录可能为空。`pending_ranges` 仅表示有变化的会话边界。`inventory_stale` 为真时，不能按旧清单判断手机现状。
+2. 用 `rayneo_class_capture_read` 的 `view=lesson` 查询课表与断点。跨课时选择一个半开时间窗，后续请求保留该范围并用 `cursor` 传回 `next_cursor`。按 `segment_id` 处理修订和撤回。`cursor_reset` 提示需要重新核对，`replaying_current_snapshot` 表示旧事件已淘汰，改用当前保留片段。未经确认的静音和漏采区间均不计学习时长。
+3. 只在本人要求时，用 `workbench_class_note_save` 写入 `capture_id`、`request_id`、标题、学科与正文，可附上最后审阅的 `reviewed_cursor`。更新传回 `expected_version`，省略的已存正文与分栏会保留。超时原样重试。`failed` 表示失败，`unconfirmed` 表示写入尚未核实。
+4. 用 `rayneo_class_context` 和本人选定的 `record_ids` 对账。确认后可在保存时给出同一组记录，按 `next_record_offset` 逐页传给 `record_offset`，每一页用新请求编号和上一页回执版本。只补不冲突的定时片段，重叠或未定稿的内容需核对。官版转写没有固定快照，修订后应从首段复核。不自动录音、导出音频、创建任务或生成背诵卡。
+
 ## 本地检查
 
 ```sh

@@ -519,10 +519,18 @@ def set_reminder(args):
 
 
 def save_class_note(args):
+    from gateway import DeviceError
+    if set(args) - {'title', 'body', 'subject', 'folder_path', 'request_id'}:
+        raise DeviceError('class_capture_id_required', 400)
+    if not {'title', 'body', 'subject'} <= args.keys():
+        raise DeviceError('class_requires_title_subject_and_body', 400)
     note = {'title': args['title'], 'body': args['body'], 'subject': args['subject'],
             'space': 'ai_summary', 'domain': 'study'}
     if args.get('folder_path'):
         note['metadata'] = {'folder_paths': [args['folder_path']]}
     params = {'action': 'save_ai_note', 'item': note, 'operation_id': args['request_id']}
     saved = workbench(MEMORY, params)
+    if (not isinstance(saved, dict) or saved.get('kind') != 'note'
+            or not saved.get('id') or type(saved.get('version')) is not int):
+        raise DeviceError('workbench_invalid_note_receipt', 502)
     return {'source': '万事屋 v2', 'note': {k: saved[k] for k in ('id', 'kind', 'version', 'title') if k in saved}}

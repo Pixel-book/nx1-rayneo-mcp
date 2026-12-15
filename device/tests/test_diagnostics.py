@@ -48,7 +48,8 @@ class Tests(unittest.TestCase):
  def test_cursor_signatures_window_and_expiry(self):
   self.file.write_text(line(1,'event=always_on_session_end')+line(2,'event=always_on_session_end'))
   a=self.read(after_ms=NOW-900000,limit=1);token=a['next_cursor']
-  with self.assertRaises(d.DiagnosticsError) as e:self.read(cursor=token[:-1]+'0')
+  changed=token[:-1]+('1' if token[-1]=='0' else '0')
+  with self.assertRaises(d.DiagnosticsError) as e:self.read(cursor=changed)
   self.assertEqual(e.exception.status,400)
   with self.assertRaises(d.DiagnosticsError) as e:d.decode_cursor(token,KEY,NOW+3600001)
   self.assertEqual(str(e.exception),'diagnostics_cursor_expired')

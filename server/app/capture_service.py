@@ -17,6 +17,7 @@ ACTIVE = ("running", "idle", "offline")
 LEASE_MS = 90_000
 KEEP_MS = 14 * 86_400_000
 KEEP_COUNT = 12
+CAPTURE_VERSION = "0.2.0"
 CAPTURE_ID = re.compile(r"[0-9a-f]{32}\Z")
 REQUEST_ID = re.compile(r"[A-Za-z0-9_.:-]{8,96}\Z")
 
@@ -220,7 +221,10 @@ class CaptureService:
             db.commit()
             return dict(self._view(row), idempotent=False)
 
-    def status(self, capture_id=None):
+    def status(self, capture_id=None, *, offset=0, limit=20):
+        if (type(offset) is not int or not 0 <= offset <= 20000 or type(limit) is not int or not 1 <= limit <= 30
+                or capture_id is not None and (offset or limit != 20)):
+            raise CaptureError('capture_history_pagination_requires_list')
         if capture_id is not None:
             self._id(capture_id)
         with self._db() as db:
@@ -231,8 +235,10 @@ class CaptureService:
             result = self._view(row)
         if capture_id is None:
             from capture_preserved import history
-            preserved = history(self)
+            preserved = history(self, limit=limit, offset=offset)
             if preserved['configured']: result['preserved_history'] = preserved
+        if row is not None or 'preserved_history' in result:
+            result['capture_version'] = CAPTURE_VERSION
         return result
 
     def stop(self, capture_id):
@@ -251,6 +257,22 @@ class CaptureService:
             db.commit()
             return dict(self._view(row), idempotent=not changed)
 
+    @contextmanager
+    def retained(self, capture_id):
+        """Guard every view of a retained journal, including course-scoped projections."""
+        self._id(capture_id)
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._expire(db, self._now())
+            row = self._find(db, capture_id)
+            if row["purged_ms"] is not None:
+                raise CaptureError("capture_data_expired", 410)
+            if row['activity'] == 'device_preserved_history':
+                state = db.execute('SELECT identity_blocked FROM preserved_sync WHERE id=1').fetchone()
+                if state is None or state[0]: raise CaptureError('caption_preserved_account_changed', 409)
+            yield row
+            db.commit()
+
     def read(self, capture_id, cursor=None, view="changes", limit=50, from_ms=None,to_ms=None,anchor_ms=None,
              before_seconds=None,after_seconds=None):
         self._id(capture_id)
@@ -262,15 +284,7 @@ class CaptureService:
             raise CaptureError("invalid_capture_cursor")
         if view!='timeline' and any(v is not None for v in (from_ms,to_ms,anchor_ms,before_seconds,after_seconds)):
             raise CaptureError('capture_range_requires_timeline')
-        with self._db() as db:
-            db.execute("BEGIN IMMEDIATE")
-            self._expire(db, self._now())
-            row = self._find(db, capture_id)
-            if row["purged_ms"] is not None:
-                raise CaptureError("capture_data_expired", 410)
-            if row['activity'] == 'device_preserved_history':
-                state = db.execute('SELECT identity_blocked FROM preserved_sync WHERE id=1').fetchone()
-                if state is None or state[0]: raise CaptureError('caption_preserved_account_changed', 409)
+        with self.retained(capture_id) as row:
             with self._journal(capture_id) as journal:
                 try:
                     if view=='timeline':
@@ -284,7 +298,6 @@ class CaptureService:
                     raise CaptureError(code if view=='timeline' and re.fullmatch('[a-z_]{1,60}',code) else 'invalid_capture_cursor') from None
             if not isinstance(data, dict):
                 raise CaptureError("capture_journal_unavailable", 503)
-            db.commit()
             result = dict(data, capture=self._view(row), view=view)
             if row['activity'] == 'device_preserved_history':
                 result.update(historical=True, original_activity='ended_or_unknown')
@@ -439,8 +452,21 @@ def _fetch_existing():
 def _fetch_window(**query):
     import gateway
     first=gateway.read_records('/v1/live-captions',query,timeout=8.0)
-    if query.get('limit')!=10000 or first.get('next_offset') is None:
+    if query.get('limit')!=10000 or first.get('state')!='active':
         return first
+    if (not isinstance(first.get('segments'), list)
+            or ('matched' in first and type(first['matched']) is not int)
+            or any(first.get(response, query[key]) != query[key] for key, response in
+                   (('from_ms','window_from_ms'),('to_ms','window_to_ms')) if key in query)):
+        raise ValueError('caption_backfill_changed')
+    if len(first['segments']) > 10000 or first.get('matched', 0) > 10000:
+        raise ValueError('caption_backfill_limit')
+    if first.get('next_offset') is None:
+        if first.get('matched',len(first['segments'])) != len(first['segments']):
+            raise ValueError('caption_backfill_changed')
+        return first
+    if not first.get('snapshot_id') or not first['segments']:
+        raise ValueError('caption_backfill_changed')
     rows=list(first['segments']);page=first
     for _ in range(7):
         offset=page.get('next_offset')
@@ -448,10 +474,15 @@ def _fetch_window(**query):
         if type(offset) is not int or offset!=len(rows) or len(rows)>=10000:
             raise ValueError('caption_backfill_limit')
         page=gateway.read_records('/v1/live-captions',dict(query,offset=offset,snapshot_id=first['snapshot_id']),timeout=8.0)
-        if page.get('snapshot_id')!=first['snapshot_id'] or page.get('state')!='active':
+        if (not isinstance(page.get('segments'), list) or not page['segments'] or page.get('state')!='active' or
+                page.get('earlier_segments_omitted',offset)!=offset or
+                any(page.get(field)!=first.get(field) for field in
+                    ('snapshot_id','matched','session_started_ms','cache_updated_ms','revision',
+                     'window_from_ms','window_to_ms'))):
             raise ValueError('caption_backfill_changed')
         rows.extend(page['segments'])
-    if page.get('next_offset') is not None: raise ValueError('caption_backfill_limit')
+    if page.get('next_offset') is not None or len(rows)>10000: raise ValueError('caption_backfill_limit')
+    if first.get('matched',len(rows))!=len(rows):raise ValueError('caption_backfill_changed')
     first.update(segments=rows,next_offset=None,earlier_segments_omitted=0,
                  partial=any(r.get('text_truncated') for r in rows))
     return first

@@ -218,16 +218,25 @@ class LiveJournal:
         if any(count > 1 for count in occurrences.values()):
             result["reasons"].append("same_start_ambiguous")
         byte_budget = min(self.max_bytes // 3, 4 * 1024 * 1024)
-        while result["rows"] and len(_json(result["rows"]).encode()) > byte_budget:
-            result["rows"].pop(0)
-            omitted += 1
-            result["reasons"].append("local_snapshot_limit")
+        # Bound long lessons without serializing the entire window again for each
+        # dropped prefix row. The compact array has two brackets and n-1 commas.
+        width = 2
+        for index in range(len(result["rows"]) - 1, -1, -1):
+            width += len(_json(result["rows"][index]).encode()) + (index < len(result["rows"]) - 1)
+            if width > byte_budget:
+                omitted += index + 1
+                result["rows"] = result["rows"][index+1:]
+                result["reasons"].append("local_snapshot_limit")
+                break
         lower = as_of - seconds * 1000 if seconds is not None else None
         upper = as_of+1
         if 'window_from_ms' in snapshot or 'window_to_ms' in snapshot:
             lower = _integer(snapshot.get('window_from_ms'), 'window_from_ms')
             upper = _integer(snapshot.get('window_to_ms'), 'window_to_ms')
-            if not lower < upper <= as_of+1 or upper-lower > 10800001:
+            # Internal phone recovery may assemble four independently checked
+            # windows. Public live reads and timeline requests stay at three hours.
+            historical = snapshot.get("historical") is True and snapshot.get("source") == "device_caption_journal"
+            if not lower < upper <= as_of+1 or upper-lower > (43200001 if historical else 10800001):
                 raise ValueError('invalid_snapshot_window')
             if any(row['start_ms'] >= upper for row in result['rows']):
                 raise ValueError('segment_outside_window')
@@ -603,8 +612,9 @@ class LiveJournal:
                     if (set(data) != {'g','s','h','f','t','p','r'} or data['g']!=self.generation or data['s']!=source
                             or type(data['r']) is not int or floor!=data['r']
                             or type(data['h']) is not int or not floor<=data['h']<=current
+                            or floor and data['h'] != current
                             or type(data['f']) is not int or type(data['t']) is not int
-                            or not 0<=data['f']<data['t'] or data['t']-data['f']>10800000
+                            or not 0<=data['f']<data['t'] or data['t']-data['f']>10800001
                             or not isinstance(data['p'],list) or len(data['p'])!=3
                             or type(data['p'][0]) is not int or not isinstance(data['p'][1],str)
                             or not re.fullmatch('[a-f0-9]{32}',data['p'][1]) or type(data['p'][2]) is not int):
@@ -627,8 +637,10 @@ class LiveJournal:
                     if before_seconds is not None or after_seconds is not None: raise ValueError('invalid_timeline_range')
                     latest=self.db.execute('SELECT last_as_of FROM sources WHERE source=?',(source,)).fetchone()
                     upper=(latest[0]+1 if latest else self.clock()+1) if to_ms is None else _integer(to_ms,'to_ms')
-                    lower=max(0,upper-10800000) if from_ms is None else _integer(from_ms,'from_ms')
-                if not 0<=lower<upper<=4102444800000 or upper-lower>10800000:
+                    lower=max(0,upper-10800000-int(to_ms is None)) if from_ms is None else _integer(from_ms,'from_ms')
+                # The implicit upper limit includes the final observation itself.
+                maximum = 10800001 if all(b is None for b in bounds) else 10800000
+                if not 0<=lower<upper<=4102444800000 or upper-lower>maximum:
                     raise ValueError('invalid_timeline_range')
             gaps=self._gaps(source)
             answer={'segments':[], 'from_ms':lower,'to_ms':upper,'clock':'unix_ms',
@@ -636,8 +648,16 @@ class LiveJournal:
                     'partial':bool(gaps),'gaps':gaps,'gap_scope':'whole_capture_not_selected_range',
                     'retention_floor':floor,'coverage':'observed_segments_only',
                     'token_bound':'utf8_bytes'}
-            # Events retain old text and deletion revisions, so a live update cannot move page boundaries.
-            query='''WITH versions AS (
+            # Seek by the page key on settled lessons. Fall back to event revisions only
+            # if a live update advanced the head after the caller fetched the first page.
+            if head == current:
+                query='''SELECT g.* FROM segments g JOIN sessions s ON g.session=s.id
+                  WHERE s.source=? AND g.start_ms<? AND max(g.start_ms,coalesce(g.end_ms,0))>=?
+                    AND (g.start_ms,g.session,g.occurrence)>(?,?,?)
+                  ORDER BY g.start_ms,g.session,g.occurrence LIMIT ?'''
+                params=(source,upper,lower,*(position or [-1,'',-1]),limit+1)
+            else:
+                query='''WITH versions AS (
               SELECT seq,session,kind,payload,row_number() OVER (
                 PARTITION BY json_extract(payload,'$.segment_id') ORDER BY seq DESC) rank
               FROM events WHERE source=? AND seq<=? AND kind IN ('upsert','delete'))
@@ -645,9 +665,11 @@ class LiveJournal:
                 AND json_extract(payload,'$.start_ms')<?
                 AND max(json_extract(payload,'$.start_ms'),coalesce(json_extract(payload,'$.end_ms'),0))>=?
               ORDER BY json_extract(payload,'$.start_ms'),session,json_extract(payload,'$.occurrence')'''
+                params=(source,head,upper,lower)
             last=None
-            for row in self.db.execute(query,(source,head,upper,lower)):
-                item=json.loads(row['payload'])
+            for row in self.db.execute(query,params):
+                item=(self._segment_data(row['session'], self._segment(row))
+                      if head == current else json.loads(row['payload']))
                 key=[item['start_ms'],row['session'],item['occurrence']]
                 if position is not None and key<=position: continue
                 if len(answer['segments'])>=limit:
