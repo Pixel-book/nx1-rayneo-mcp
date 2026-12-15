@@ -5,17 +5,18 @@
   "real_device_or_service_called": false,
   "suite": {
     "command": "python server/run_tests.py",
-    "tests": 257,
-    "passed": 254,
-    "skipped": 3,
+    "tests": 285,
+    "passed": 283,
+    "skipped": 2,
     "failed": 0,
-    "seconds": 34.152,
+    "seconds": 45.398,
     "skipped_reasons": [
-      "2 Unix file mode tests do not apply on Windows",
-      "optional Python MCP SDK was not installed"
+      "2 Unix file mode tests do not apply on Windows"
     ]
   },
   "added_contract_checks": [
+    "three-hour caption boundary, revision, removal and reconnect retain the current snapshot",
+    "reviewed cursors and compare-and-set versions keep a single canonical lesson archive",
     "phone-local lifelog staleness and gaps survive successful HTTP and server reconnects",
     "multi-page lifelog coverage conservatively merges changing local state",
     "preserved captions import by account and session without changing a live capture",
@@ -36,9 +37,9 @@
   },
   "real_world_limit": "Public configuration has not been deployed to a second user's device. External ARC, tunnels, OAuth grants, task backend and WeChat provider are deployment requirements.",
   "ubuntu": {
-    "tests": 257,
-    "passed": 256,
-    "skipped": 1,
+    "tests": 285,
+    "passed": 285,
+    "skipped": 0,
     "failed": 0
   }
 }
