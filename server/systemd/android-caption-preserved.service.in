@@ -9,6 +9,7 @@ Group=@USER@
 WorkingDirectory=@APP_ROOT@/app
 EnvironmentFile=@CONFIG_ROOT@/server.env
 Environment=PYTHONDONTWRITEBYTECODE=1
+ExecCondition=:/bin/sh -c '@APP_ROOT@/venv/bin/python -B collector_ready.py captions @DATA_ROOT@ || test "$?" != 75'
 ExecStart=@APP_ROOT@/venv/bin/python -B capture_preserved.py
 UMask=0077
 TimeoutStartSec=45

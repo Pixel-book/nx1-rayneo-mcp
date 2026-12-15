@@ -29,6 +29,19 @@ class PublicTemplates(unittest.TestCase):
             self.assertIn('User=test-app',preserved)
             self.assertIn('ReadWritePaths=/var/lib/test-app /run/test-app',preserved)
 
+    def test_only_repeated_offline_collectors_have_a_wait_condition(self):
+        with tempfile.TemporaryDirectory() as directory:
+            render_units.render(directory, **self.arguments())
+            jobs = {'caption-preserved': 'captions', 'diagnostics-collect': 'diagnostics',
+                    'lifelog-collect': 'lifelog'}
+            paths = list(Path(directory).glob('*.service'))
+            self.assertEqual(sum('ExecCondition=' in p.read_text('utf8') for p in paths), len(jobs))
+            for unit, job in jobs.items():
+                text = (Path(directory) / f'android-{unit}.service').read_text('utf8')
+                self.assertIn(f'ExecCondition=:/bin/sh -c \'/opt/test-app/venv/bin/python -B '
+                              f'collector_ready.py {job} /var/lib/test-app || test "$?" != 75\'', text)
+                self.assertIn('ExecStart=/opt/test-app/venv/bin/python -B ', text)
+
     def test_reject_systemd_newline_percent_and_parent_path_injection(self):
         with tempfile.TemporaryDirectory() as directory:
             for field,value in [('app_root','/opt/app\nExecStart=/bin/false'),

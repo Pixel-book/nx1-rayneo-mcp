@@ -116,9 +116,12 @@ class PhoneSchoolTest(unittest.TestCase):
 
     @unittest.skipUnless(find_spec('mcp'), 'MCP Python SDK is optional')
     def test_sdk_streamable_http_loopback(self):
-        import httpx
-        from mcp import ClientSession
+        from mcp import ClientSession, types
         from mcp.client.streamable_http import streamable_http_client
+        if 'protocol_version' in types.InitializeResult.model_fields:
+            import httpx2 as httpx
+        else:
+            import httpx
 
         server = make_server('127.0.0.1', 0, gateway.app, threaded=True)
         worker = Thread(target=server.serve_forever, daemon=True)
@@ -127,15 +130,19 @@ class PhoneSchoolTest(unittest.TestCase):
         async def query():
             url = f'http://127.0.0.1:{server.server_port}/phone-school/mcp'
             async with httpx.AsyncClient(headers=self.auth, trust_env=False, timeout=5) as http:
-                async with streamable_http_client(url, http_client=http) as (read, write, session_id):
+                async with streamable_http_client(url, http_client=http) as streams:
+                    # SDK 1.x also supplies a session-id getter. 2.x returns just the streams.
+                    self.assertIn(len(streams), (2, 3))
+                    read, write = streams[:2]
                     async with ClientSession(read, write) as session:
                         info = await session.initialize()
-                        self.assertEqual(info.protocolVersion, gateway.PHONE_MCP_VERSION)
-                        self.assertIsNone(session_id())
+                        self.assertEqual(info.model_dump(by_alias=True)['protocolVersion'], gateway.PHONE_MCP_VERSION)
+                        if len(streams) == 3:
+                            self.assertIsNone(streams[2]())
                         await session.send_ping()
                         self.assertEqual([tool.name for tool in (await session.list_tools()).tools], ['school_next_class'])
                         result = await session.call_tool('school_next_class', {})
-                        self.assertFalse(result.isError)
+                        self.assertFalse(result.model_dump(by_alias=True)['isError'])
                         self.assertRegex(json.loads(result.content[0].text)['query_receipt'], '^[a-f0-9]{32}$')
 
         try:
