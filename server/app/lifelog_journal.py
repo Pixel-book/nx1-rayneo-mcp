@@ -20,6 +20,9 @@ import uuid
 HEX = re.compile(r'[a-f0-9]{64}\Z')
 TZ = timezone(timedelta(hours=8))
 MAX_TIME = 4102444800000
+FULL_INTERVAL_MS = 600000
+FULL_RETRY_MS = 180000
+FULL_BUDGET_SECONDS = 12
 SOURCE = 'official_active_lifelog_cache'
 IDENTITY_ERRORS = {'lifelog_source_identity_changed', 'lifelog_account_changed',
                    'lifelog_account_mismatch', 'lifelog_profile_ambiguous', 'device_key_rejected'}
@@ -226,7 +229,7 @@ class LifelogService:
         if mismatch:
             raise LifelogError('lifelog_source_identity_changed', 409)
 
-    def _commit(self, page, rows, *, historical, token=None, local_coverage=None):
+    def _commit(self, page, rows, *, historical, token=None, local_coverage=None, full=False):
         self._identity(page['source_identity'])
         now, changed = self.clock(), 0
         with self._db() as db:
@@ -260,6 +263,9 @@ class LifelogService:
                 self._set(db, 'last_upstream_as_of_ms', page['as_of_ms'])
                 self._set(db, 'last_upstream_snapshot_id', page['snapshot_id'])
                 self._set(db, 'last_upstream_local_coverage', local_coverage or _local_coverage(page))
+                if full:
+                    self._set(db, 'last_full_at_ms', now)
+                    self._set(db, 'full_refresh_error', None)
                 if rows:
                     self._set(db, 'watermark', max(self._get(db, 'watermark', 0), max(x['updated_ms'] for x in rows)))
                 db.execute('UPDATE gaps SET end_ms=? WHERE end_ms IS NULL', (now,))
@@ -273,7 +279,58 @@ class LifelogService:
             raise LifelogError('lifelog_incomplete_ingest', 400)
         return self._commit(snapshot, rows, historical=True)
 
-    def refresh(self):
+    def _collect(self, reader, token, after, deadline, *, limit=20):
+        """Commit only one complete, consistent snapshot from one authenticated source."""
+        rows, first, seen, offset = [], None, set(), 0
+        local_coverage = None
+        expand = limit == 20
+        for _ in range(1000):
+            remaining = deadline-time.monotonic()
+            if remaining <= 0:
+                raise LifelogError('lifelog_collection_timeout', 504)
+            query = {'limit': limit, 'offset': offset}
+            if after is not None:
+                query['after_updated_ms'] = after
+            if first:
+                query['snapshot_id'] = first['snapshot_id']
+            try:
+                page = reader('/v1/lifelog', query, timeout=min(12, remaining))
+            except Exception as exc:
+                if str(exc) != 'result_too_large':
+                    raise
+                # The gateway enforces a byte limit independently of the row count.
+                if limit == 1:
+                    raise LifelogError('lifelog_response_too_large', 502) from None
+                limit = max(1, limit//5)
+                expand = False
+                continue
+            items = _normalise(page)
+            local_coverage = _merge_local(local_coverage, _local_coverage(page))
+            if len(items) > limit:
+                raise LifelogError('lifelog_invalid_source', 502)
+            self._identity(page['source_identity'])
+            if first is None:
+                first = page
+                # Avoid hundreds of round trips on a cold start or after a long outage.
+                if expand and first['total'] > 200:
+                    limit = 100
+            elif any(page[k] != first[k] for k in ('snapshot_id', 'source_identity', 'total')):
+                raise LifelogError('lifelog_snapshot_changed', 409)
+            if page.get('offset', offset) != offset or any(x['segment_id'] in seen for x in items):
+                raise LifelogError('lifelog_invalid_source', 502)
+            seen.update(x['segment_id'] for x in items)
+            rows.extend(items)
+            if not page['has_more']:
+                if len(rows) != first['total'] or page.get('next_offset') is not None:
+                    raise LifelogError('lifelog_invalid_source', 502)
+                return self._commit(first, rows, historical=False, token=token,
+                                    local_coverage=local_coverage, full=after is None)
+            if not items or page.get('next_offset') != offset+len(items):
+                raise LifelogError('lifelog_invalid_source', 502)
+            offset = page['next_offset']
+        raise LifelogError('lifelog_collection_limit', 503)
+
+    def refresh(self, *, reconcile=True):
         token, now = uuid.uuid4().hex, self.clock()
         with self._db() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -282,49 +339,44 @@ class LifelogService:
                 return {'ok': False, 'error': 'lifelog_refresh_in_progress', 'status': 409, 'device_online': None}
             db.execute('UPDATE lease SET token=?,until_ms=? WHERE id=1', (token, now+90000))
             watermark = self._get(db, 'watermark')
-            full = now-self._get(db, 'last_full_at_ms', 0) >= 600000
-        started, rows, first, seen, offset = time.monotonic(), [], None, set(), 0
-        local_coverage = None
+            full_due = now-self._get(db, 'last_full_at_ms', 0) >= FULL_INTERVAL_MS
+            pending = self._get(db, 'full_refresh_error')
+        deadline = time.monotonic()+self.refresh_seconds
         try:
             reader = self.reader
             if reader is None:
                 from gateway import read_records
                 reader = read_records
-            for _ in range(1000):
-                remaining = self.refresh_seconds-(time.monotonic()-started)
-                if remaining <= 0:
-                    raise LifelogError('lifelog_collection_timeout', 504)
-                query = {'limit': 20, 'offset': offset}
-                if not full and watermark is not None:
-                    query['after_updated_ms'] = watermark
-                if first:
-                    query['snapshot_id'] = first['snapshot_id']
-                page = reader('/v1/lifelog', query, timeout=min(12, remaining))
-                items = _normalise(page)
-                local_coverage = _merge_local(local_coverage, _local_coverage(page))
-                if len(items) > query['limit']:
-                    raise LifelogError('lifelog_invalid_source', 502)
-                self._identity(page['source_identity'])
-                if first is None:
-                    first = page
-                elif any(page[k] != first[k] for k in ('snapshot_id', 'source_identity', 'total')):
-                    raise LifelogError('lifelog_snapshot_changed', 409)
-                if page.get('offset', offset) != offset or any(x['segment_id'] in seen for x in items):
-                    raise LifelogError('lifelog_invalid_source', 502)
-                seen.update(x['segment_id'] for x in items)
-                rows.extend(items)
-                if not page['has_more']:
-                    if len(rows) != first['total'] or page.get('next_offset') is not None:
-                        raise LifelogError('lifelog_invalid_source', 502)
-                    result = self._commit(first, rows, historical=False, token=token, local_coverage=local_coverage)
-                    if full:
-                        with self._db() as db:
-                            self._set(db, 'last_full_at_ms', now)
-                    return dict(result, ok=True, device_online=True)
-                if not items or page.get('next_offset') != offset+len(items):
-                    raise LifelogError('lifelog_invalid_source', 502)
-                offset = page['next_offset']
-            raise LifelogError('lifelog_collection_limit', 503)
+            # An overdue audit must never starve the live stream. A failed initial
+            # bootstrap or incomplete incremental page is still a real poll failure.
+            result = self._collect(reader, token, watermark, deadline)
+            if watermark is None:
+                pending = None
+            elif reconcile and full_due and (not pending or now >= pending['retry_at_ms']):
+                try:
+                    full = self._collect(reader, token, None,
+                                         min(deadline, time.monotonic()+FULL_BUDGET_SECONDS), limit=100)
+                except Exception as exc:
+                    code = getattr(exc, 'code', str(exc))
+                    if isinstance(exc, (TimeoutError, ConnectionError)) or code == 'device_offline_or_timeout':
+                        code = 'lifelog_full_transport_timeout'
+                    elif code not in ('lifelog_collection_timeout', 'lifelog_snapshot_changed',
+                                       'lifelog_collection_limit'):
+                        # Identity, storage, lease and validation errors are never soft failures.
+                        raise
+                    pending = {'code': code, 'retry_at_ms': self.clock()+FULL_RETRY_MS}
+                    with self._db() as db:
+                        db.execute('BEGIN IMMEDIATE')
+                        if db.execute('SELECT token FROM lease WHERE id=1').fetchone()[0] != token:
+                            raise LifelogError('lifelog_collection_superseded', 409)
+                        self._set(db, 'full_refresh_error', pending)
+                else:
+                    pending = None
+                    full['changed'] += result['changed']
+                    result = full
+            if pending:
+                result['full_refresh_error'] = pending
+            return dict(result, ok=True, device_online=True)
         except Exception as exc:
             raw = getattr(exc, 'code', str(exc))
             safe = raw if isinstance(raw, str) and (re.fullmatch(r'lifelog_[a-z_]{1,60}', raw) or raw == 'device_key_rejected') else 'device_offline_or_timeout'
@@ -346,7 +398,9 @@ class LifelogService:
 
     def read(self, *, date=None, after_updated_ms=None, offset=0, limit=100, snapshot_id=None):
         _query(date, after_updated_ms, offset, limit, snapshot_id)
-        outcome = self.refresh()
+        # The systemd collector handles historical reconciliation. MCP reads only
+        # need a verified incremental refresh once the initial snapshot is available.
+        outcome = self.refresh(reconcile=False)
         with self._db() as db:
             db.execute('BEGIN')
             if self._get(db, 'identity_blocked', False):
@@ -385,6 +439,8 @@ class LifelogService:
                 'scope': 'successfully_observed_cache_rows_only', 'collection_started_ms': self._get(db, 'collection_started_ms'),
                 'missing': ['collection_started_late', 'possible_between_poll_gaps', 'historical_archive_not_read', 'audio_timestamps_unavailable'],
                 'historical_backfill_rows': self._get(db, 'historical_ingest_count', 0), 'gaps': gaps,
+                'last_full_at_ms': self._get(db, 'last_full_at_ms'),
+                'full_refresh_error': self._get(db, 'full_refresh_error'),
                 'local_stale': local.get('local_stale', False),
                 'local_collection_paused': local.get('local_collection_paused', False),
                 'last_local_success_ms': local.get('last_local_success_ms'), 'local_error': local.get('local_error'),
@@ -401,7 +457,8 @@ def main():
     try:
         service = LifelogService(args.root)
         result = service.ingest(json.loads(args.ingest.read_text('utf8'))) if args.ingest else service.refresh()
-        print(json.dumps({k:v for k,v in result.items() if k in ('ok','stored','changed','historical','error','status','device_online')}))
+        print(json.dumps({k:v for k,v in result.items() if k in
+                          ('ok','stored','changed','historical','error','status','device_online','full_refresh_error')}))
         return 0 if result.get('ok', True) else 1
     except Exception as exc:
         code = exc.code if isinstance(exc, LifelogError) else 'lifelog_collection_failed'
